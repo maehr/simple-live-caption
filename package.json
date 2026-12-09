@@ -1,0 +1,21 @@
+{
+  "name": "simple-live-caption",
+  "private": true,
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --configLoader runner",
+    "build": "tsc --noEmit && vite build --configLoader runner",
+    "preview": "vite preview --configLoader runner",
+    "test": "node --experimental-strip-types scripts/selfcheck.ts"
+  },
+  "dependencies": {
+    "onnxruntime-web": "1.27.0"
+  },
+  "devDependencies": {
+    "playwright": "1.57.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.6"
+  }
+}
