@@ -14,7 +14,7 @@
     "onnxruntime-web": "1.27.0"
   },
   "devDependencies": {
-    "playwright": "1.57.0",
+    "playwright": "1.65.2",
     "typescript": "5.9.3",
     "vite": "7.3.6"
   }
