@@ -1,6 +1,6 @@
 import "./style.css";
-import { SAMPLE_RATE } from "./audio";
-import { type Captions, ENGINES, type SpeechEngine } from "./engine";
+import { TinyAsrClient } from "./tinyasr-client";
+import { type Captions, type Language, MODEL_BYTES, SAMPLE_RATE } from "./tinyasr-events";
 import { captionTail, joinTranscript } from "./transcript";
 
 // Batch 20 ms worklet frames into 200 ms worker requests.
@@ -9,6 +9,7 @@ const PUSH_SAMPLES = SAMPLE_RATE / 5;
 const MAX_BACKLOG_MS = 4000;
 // Longest wait for the final flush on Stop before it counts as an engine failure.
 const FLUSH_TIMEOUT_MS = 15000;
+const LANGUAGE_NAMES: Record<Language, string> = { en: "English", de: "German", fr: "French" };
 const SCALE_MIN = 0.5;
 const SCALE_MAX = 3;
 
@@ -33,9 +34,6 @@ const errorBox = byId("error");
 const transcriptBox = byId("transcript-box");
 const transcriptEl = byId("transcript");
 const captionsEl = byId("captions");
-const engineSelect = byId<HTMLSelectElement>("engine");
-const setupText = byId("setup-text");
-const modelLink = byId<HTMLAnchorElement>("model-link");
 const toggleButton = byId<HTMLButtonElement>("toggle");
 const fsToggleButton = byId<HTMLButtonElement>("fs-toggle");
 const fsOverlay = byId("fs");
@@ -44,15 +42,14 @@ const downloadModelButton = byId<HTMLButtonElement>("download-model");
 const progressBar = byId<HTMLProgressElement>("progress");
 const progressLabel = byId("progress-label");
 
-const requestedEngine = new URLSearchParams(location.search).get("engine");
-let engine = ENGINES.find(({ id }) => id === requestedEngine) ?? ENGINES[0];
-let model: SpeechEngine = engine.create();
+let model = new TinyAsrClient();
 let downloadedBytes = 0;
 let state: AppState = "loading";
 let modelReady = false;
 let committed = ""; // text of finished streams in this session
 let live = ""; // final text of the running stream
 let provisional = ""; // newest text of the running stream; the engine can still change it
+let language: Language | null = null; // detected once per Start
 let generation = 0; // incremented by Clear and by failures; stale results are dropped
 let microphone: MicrophoneSession | null = null;
 let batch: Float32Array[] = [];
@@ -75,6 +72,10 @@ function finalText(): string {
 function showCaptions(captions: Captions): void {
   live = captions.text;
   provisional = captions.provisional;
+  if (state === "recording" && captions.language && captions.language !== language) {
+    language = captions.language;
+    setState("recording", `Listening: ${LANGUAGE_NAMES[language]}`);
+  }
   render();
 }
 
@@ -118,8 +119,6 @@ function setState(next: AppState, message: string): void {
   fsStatusText.textContent = message;
   const label = next === "recording" ? "Stop" : next === "stopping" ? "Stopping…" : "Start";
   const enabled = modelReady && !busy && next !== "loading";
-  // Loading sets this again when it waits for the user.
-  engineSelect.disabled = busy || next === "loading" || next === "recording";
   for (const button of [toggleButton, fsToggleButton]) {
     button.textContent = label;
     button.disabled = !enabled;
@@ -141,50 +140,32 @@ function clearError(): void {
 // ---- Model loading ---------------------------------------------------------
 
 async function initialize(): Promise<void> {
-  const size = `${Math.round(engine.bytes / 1e6)} MB`;
-  setupText.textContent = `The speech model runs in this browser. It is a one-time download of about ${size}. The browser keeps it for later visits.`;
-  downloadModelButton.textContent = `Download model (${size})`;
-  modelLink.textContent = engine.modelName;
-  modelLink.href = engine.modelUrl;
-  setState("loading", "Checking browser and model cache…");
-  try {
-    // A cached model loads at once. Otherwise the user starts the download.
-    if (await model.prepare()) {
-      await loadModel("Loading cached model…");
-      return;
-    }
-    setupBox.hidden = false;
-    downloadModelButton.disabled = false;
-    setState("loading", "Model not downloaded");
-    engineSelect.disabled = false;
-  } catch (error) {
-    failLoading(error);
+  void removeOldModelCache().catch(() => {});
+  // A cached model loads at once. Otherwise the user starts the download.
+  if (await model.isCached()) {
+    await loadModel("Loading cached model…");
+    return;
   }
+  setupBox.hidden = false;
+  downloadModelButton.disabled = false;
+  setState("loading", "Model not downloaded");
 }
 
-// The page does not reload, so the transcript stays.
-function selectEngine(): void {
-  engine = ENGINES.find(({ id }) => id === engineSelect.value) ?? ENGINES[0];
-  const url = new URL(location.href);
-  url.searchParams.set("engine", engine.id);
-  history.replaceState(null, "", url);
-  generation++; // results of the old engine are stale
-  model.dispose();
-  model = engine.create();
-  modelReady = false;
-  sentSamples = ackedSamples = 0;
-  clearError();
-  setupBox.hidden = true;
-  progressBar.hidden = true;
-  progressLabel.textContent = "";
-  void initialize();
+// Version 0.1.0 kept a 791 MB model in this cache, behind a service worker. Free that space for earlier visitors.
+// Other apps can share this origin, so remove only these two items.
+async function removeOldModelCache(): Promise<void> {
+  await caches.delete("nemotron-8364d9e2");
+  const oldWorker = new URL(`${import.meta.env.BASE_URL}model-cache-sw.js`, location.href).href;
+  for (const registration of await navigator.serviceWorker.getRegistrations()) {
+    if (registration.active?.scriptURL === oldWorker) await registration.unregister();
+  }
 }
 
 function showDownload(loaded: number): void {
   downloadedBytes = loaded;
-  const fraction = Math.min(1, loaded / engine.bytes);
+  const fraction = Math.min(1, loaded / MODEL_BYTES);
   progressBar.value = fraction;
-  progressLabel.textContent = `Downloading model: ${(loaded / 1e6).toFixed(0)} / ${(engine.bytes / 1e6).toFixed(0)} MB (${Math.round(fraction * 100)}%)`;
+  progressLabel.textContent = `Downloading model: ${(loaded / 1e6).toFixed(0)} / ${(MODEL_BYTES / 1e6).toFixed(0)} MB (${Math.round(fraction * 100)}%)`;
 }
 
 async function loadModel(message: string): Promise<void> {
@@ -198,7 +179,7 @@ async function loadModel(message: string): Promise<void> {
   try {
     await model.load((step) => {
       // Do not replace the progress of a running download.
-      if (!downloadedBytes || downloadedBytes >= engine.bytes) progressLabel.textContent = `Preparing model: ${step}`;
+      if (!downloadedBytes || downloadedBytes >= MODEL_BYTES) progressLabel.textContent = `Preparing model: ${step}`;
       setState("loading", `Loading model: ${step}`);
     }, showDownload);
     modelReady = true;
@@ -212,8 +193,7 @@ async function loadModel(message: string): Promise<void> {
 function failLoading(error: unknown): void {
   showError(new Error(`Model loading failed. ${error instanceof Error ? error.message : String(error)}`));
   progressBar.hidden = true;
-  // Offer a retry only when the download panel is shown (a download or load failure).
-  downloadModelButton.disabled = setupBox.hidden;
+  downloadModelButton.disabled = false; // the user can retry
   setState("error", "Error");
 }
 
@@ -222,21 +202,13 @@ function failLoading(error: unknown): void {
 function pushToModel(samples: Float32Array, flush: boolean): Promise<void> {
   const requestGeneration = generation;
   const count = samples.length;
-  const source = model;
-  // An engine change resets the counters, so late results of the old engine must not count.
-  const acknowledge = (): void => {
-    if (source === model) ackedSamples += count;
-  };
   sentSamples += count;
   return model
-    .pushAudio(samples, flush, (captions) => {
-      if (requestGeneration === generation) showCaptions(captions);
-    })
+    .pushAudio(samples, flush)
+    .finally(() => { ackedSamples += count; })
     .then((captions) => {
-      acknowledge();
       if (requestGeneration === generation) showCaptions(captions);
     }, (error: unknown) => {
-      acknowledge();
       if (requestGeneration === generation) void fail(error);
     });
 }
@@ -289,9 +261,10 @@ async function start(): Promise<void> {
     setState("error", "Error");
     return;
   }
-  model.startStream();
+  model.startStream(false);
   live = "";
   provisional = "";
+  language = null;
   batch = [];
   batchSamples = 0;
   const session = microphone;
@@ -302,7 +275,7 @@ async function start(): Promise<void> {
   session.stream.getAudioTracks()[0]?.addEventListener("ended", () => {
     if (microphone === session) void fail(new Error("The microphone input ended unexpectedly. The transcript is kept."));
   }, { once: true });
-  setState("recording", "Recording");
+  setState("recording", "Listening: detecting language…");
 }
 
 async function stop(): Promise<void> {
@@ -358,7 +331,7 @@ function clearTranscript(): void {
   // Audio captured before Clear must not reach the new stream.
   batch = [];
   batchSamples = 0;
-  if (state === "recording") model.startStream();
+  if (state === "recording") model.startStream(true);
   render();
 }
 
@@ -516,13 +489,10 @@ downloadModelButton.addEventListener("click", () => {
   if (state === "error") {
     // A crashed worker cannot load again, so a retry starts a new one.
     model.dispose();
-    model = engine.create();
+    model = new TinyAsrClient();
   }
   void loadModel("Starting download…");
 });
-for (const { id, label } of ENGINES) engineSelect.add(new Option(label, id));
-engineSelect.value = engine.id;
-engineSelect.addEventListener("change", selectEngine);
 toggleButton.addEventListener("click", toggleCapture);
 fsToggleButton.addEventListener("click", toggleCapture);
 byId("fullscreen").addEventListener("click", () => void enterFullscreen());
@@ -538,7 +508,6 @@ Object.assign(window, {
   __slc: {
     text: fullText,
     backlogMs,
-    ep: () => (modelReady ? engine.runtime : ""),
     micActive: () => microphone?.stream.getTracks().some((track) => track.readyState === "live") ?? false,
   },
 });

@@ -1,7 +1,15 @@
 // Pure TinyASR logic and constants. No DOM access: scripts/selfcheck.ts runs this file in Node.
-import type { Captions } from "./engine";
 
-export type TinyAsrLanguage = "en" | "de" | "fr";
+export const SAMPLE_RATE = 16_000;
+
+export type Language = "en" | "de" | "fr";
+
+// The text of the running stream. `provisional` can still change; `text` is final.
+export interface Captions {
+  text: string;
+  provisional: string;
+  language: Language | null; // null until it is detected
+}
 
 export interface TinyAsrWord {
   text: string;
@@ -16,7 +24,7 @@ export type TinyAsrEvent =
   | { type: "partial"; open: TinyAsrWord[]; tail: TinyAsrWord[] }
   | { type: "eou"; at: number; p: number };
 
-export const EMPTY_CAPTIONS: Captions = { text: "", provisional: "" };
+export const EMPTY_CAPTIONS: Captions = { text: "", provisional: "", language: null };
 
 function appendWords(text: string, words: TinyAsrWord[]): string {
   for (const word of words) text += !text || word.join ? word.text : ` ${word.text}`;
@@ -36,17 +44,14 @@ export function applyEvents(state: Captions, events: readonly TinyAsrEvent[]): C
       provisional = appendWords(appendWords("", event.open), event.tail);
     }
   }
-  return { text, provisional };
+  return { ...state, text, provisional };
 }
-
-// The model files are pinned. Do not use models.json: its links are not pinned.
-const MODEL_ROOT =
-  "https://huggingface.co/TelegramMessenger/TinyASR/resolve/688bb321efd4609a4ff1378647faba0a6ce4e48e/models/";
 
 export const CACHE_NAME = "tinyasr-688bb321";
 
-// The speech model and the voice activity detector, in this order.
-export function modelUrls(language: TinyAsrLanguage): [string, string] {
-  const model = language === "en" ? "en-ru-uk.tzf.gz" : "fr-de.tzf.gz";
-  return [MODEL_ROOT + model, `${MODEL_ROOT}silero_vad.onnx.gz`];
-}
+// The model files are pinned. Do not use models.json: its links are not pinned.
+// The worker depends on this order: English, German and French, voice activity, language detection.
+export const MODEL_URLS = ["en-ru-uk.tzf.gz", "fr-de.tzf.gz", "silero_vad.onnx.gz", "tinylid.bin.gz"].map(
+  (file) => `https://huggingface.co/TelegramMessenger/TinyASR/resolve/688bb321efd4609a4ff1378647faba0a6ce4e48e/models/${file}`,
+);
+export const MODEL_BYTES = 71_490_385;

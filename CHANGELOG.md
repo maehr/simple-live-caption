@@ -8,7 +8,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
-- TinyASR prototype: a second engine for English, German, or French on WebAssembly, selected with the Speech engine list or `?engine=`.
+- Automatic language detection for English, German, and French after each Start. The status shows the language.
+- Dimmed provisional text.
+
+### Changed
+
+- **BREAKING:** TinyASR with automatic language detection replaces Nemotron.
+- The model download is 71 MB instead of 791 MB.
+- Speech recognition runs on WebAssembly on the CPU. WebGPU is not necessary.
+
+### Removed
+
+- Nemotron and ONNX Runtime.
+- The service worker. At startup, the app deletes the old model cache.
 
 ## [0.1.0] - 2026-12-09
 

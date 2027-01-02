@@ -22,11 +22,9 @@
         <button id="clear" type="button" class="secondary">Clear</button>
       </div>
 
-      <label class="engine">Speech engine <select id="engine" disabled></select></label>
-
       <section id="setup" class="setup" hidden>
-        <p id="setup-text"></p>
-        <button id="download-model" type="button" disabled>Download model</button>
+        <p>The speech model runs in this browser. It is a one-time download of about 71 MB. The browser keeps it for later visits.</p>
+        <button id="download-model" type="button" disabled>Download model (71 MB)</button>
         <progress id="progress" max="1" hidden></progress>
         <p id="progress-label" class="progress-label" aria-live="polite"></p>
       </section>
@@ -40,7 +38,7 @@
       <footer class="footer">
         <p><strong>About.</strong> Speech recognition runs locally in this browser. Audio and text stay on this device.</p>
         <p>
-          Model: <a id="model-link" target="_blank" rel="noreferrer"></a>.
+          Model: <a href="https://huggingface.co/TelegramMessenger/TinyASR" target="_blank" rel="noreferrer">TinyASR</a>.
           <a href="https://github.com/maehr/simple-live-caption" target="_blank" rel="noreferrer">Source code (AGPL-3.0)</a>
         </p>
       </footer>

@@ -1,8 +1,8 @@
 # AGENTS.md
 
-This repo is a static web app that shows live microphone captions with local speech recognition (Nemotron 3.5 ASR, ONNX Runtime Web, WebGPU).
+This repo is a static web app that shows live microphone captions with local speech recognition (TinyASR, WASM on the CPU, no WebGPU).
 
-It follows the shared TypeScript specification (`20-AGENTS.typescript.md`) with these local limits. The app is vendored from People-11/Nemotron_Web. It keeps the upstream npm and Vite setup. Biome, Vitest, Zod, and Node runtime rules do not apply. Issue #1 holds the product specification.
+It follows the shared TypeScript specification (`20-AGENTS.typescript.md`) with these local limits. The app keeps the npm and Vite setup of People-11/Nemotron_Web. Biome, Vitest, Zod, and Node runtime rules do not apply. Issue #1 holds the product specification.
 
 ## 1. Tooling
 
@@ -14,7 +14,7 @@ Commands:
 
 ```bash
 npm ci
-npm run dev        # development server with COOP/COEP headers
+npm run dev        # development server
 npm run build      # tsc --noEmit, then vite build to dist/
 npm run preview    # serve dist/ on localhost
 npm test           # scripts/selfcheck.ts
@@ -29,7 +29,7 @@ npm test           # scripts/selfcheck.ts
 
 ## 3. Code
 
-**Structure.** Use ESM only. Keep pure logic in small modules, for example `src/transcript.ts`. Keep DOM, audio, and worker access in `src/main.ts`. Do not rewrite the vendored engine (`src/nemotron.ts`, `src/audio.ts`, `src/nemotron.worker.ts`, `src/model-cache.ts`, `public/model-cache-sw.js`) only to change its appearance. Mark each local change in vendored code with a `Local change:` comment.
+**Structure.** Use ESM only. Keep pure logic in small modules, for example `src/transcript.ts`. Keep DOM, audio, and worker access in `src/main.ts`. `src/vendor/tinyasr.wasm` is a vendored binary. Do not change it without an update of the checksum in `README.md`. The microphone capture code in `src/main.ts` is from Nemotron_Web.
 
 **Types.** Keep `strict` TypeScript. Use `unknown` for untrusted input. Never use `any` to suppress an error. Use `import type` for a type-only import.
 
@@ -42,7 +42,7 @@ npm run build
 npm test
 ```
 
-Run the browser tests in `scripts/e2e/` after a change to capture, streaming, or session logic. They need Chrome, WebGPU, and a running `npm run preview`.
+Run the browser tests in `scripts/e2e/` after a change to capture, streaming, or session logic. They need Chrome and a running `npm run preview`.
 
 ## 4. GitHub Workflow
 

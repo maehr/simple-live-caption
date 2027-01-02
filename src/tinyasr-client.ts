@@ -1,9 +1,8 @@
-import type { Captions, SpeechEngine } from "./engine";
-import { CACHE_NAME, modelUrls, type TinyAsrLanguage } from "./tinyasr-events";
+import { CACHE_NAME, type Captions, MODEL_URLS } from "./tinyasr-events";
 
 export type TinyAsrRequest =
-  | { id: number; type: "load"; language: TinyAsrLanguage }
-  | { id: number; type: "startStream" }
+  | { id: number; type: "load" }
+  | { id: number; type: "startStream"; keepLanguage: boolean }
   | { id: number; type: "pushAudio"; samples: ArrayBuffer; flush: boolean };
 
 export type TinyAsrResponse =
@@ -19,13 +18,13 @@ type Pending = {
   onBytes?: (loaded: number) => void;
 };
 
-export class TinyAsrClient implements SpeechEngine {
+export class TinyAsrClient {
   private worker = new Worker(new URL("./tinyasr.worker.ts", import.meta.url), { type: "module" });
   private pending = new Map<number, Pending>();
   private nextId = 1;
   private failure: Error | null = null;
 
-  constructor(private language: TinyAsrLanguage) {
+  constructor() {
     this.worker.onerror = (event) => this.fail(new Error(`Speech recognition worker failed: ${event.message || "unknown error"}`));
     this.worker.onmessage = ({ data }: MessageEvent<TinyAsrResponse>) => {
       const entry = this.pending.get(data.id);
@@ -62,35 +61,33 @@ export class TinyAsrClient implements SpeechEngine {
     });
   }
 
-  async prepare(): Promise<boolean> {
+  async isCached(): Promise<boolean> {
     if (!("caches" in globalThis)) return false;
     try {
       const cache = await caches.open(CACHE_NAME);
-      const matches = await Promise.all(modelUrls(this.language).map((url) => cache.match(url)));
+      const matches = await Promise.all(MODEL_URLS.map((url) => cache.match(url)));
       return matches.every(Boolean);
     } catch {
       return false;
     }
   }
 
+  // `onBytes` gets the total number of model bytes downloaded so far.
   load(onStatus: (message: string) => void, onBytes: (loaded: number) => void): Promise<void> {
     void navigator.storage?.persist?.().catch(() => false);
-    return this.request<void>({ id: this.nextId++, type: "load", language: this.language }, [], { onStatus, onBytes });
+    return this.request<void>({ id: this.nextId++, type: "load" }, [], { onStatus, onBytes });
   }
 
-  startStream(): void {
-    // Fire-and-forget: the worker keeps a failure and reports it on the next pushAudio.
-    void this.request<void>({ id: this.nextId++, type: "startStream" }).catch(() => {});
+  // Resets the stream. The language is detected again, unless `keepLanguage` is set.
+  startStream(keepLanguage: boolean): void {
+    // Fire-and-forget: a dead worker also rejects the next pushAudio.
+    void this.request<void>({ id: this.nextId++, type: "startStream", keepLanguage }).catch(() => {});
   }
 
-  async pushAudio(samples: Float32Array, flush: boolean, onPartial: (captions: Captions) => void): Promise<Captions> {
+  // Takes ownership of `samples` (16 kHz mono). `flush` ends the stream and finalizes its text.
+  pushAudio(samples: Float32Array, flush: boolean): Promise<Captions> {
     const buffer = samples.buffer as ArrayBuffer;
-    const captions = await this.request<Captions>(
-      { id: this.nextId++, type: "pushAudio", samples: buffer, flush },
-      [buffer],
-    );
-    onPartial(captions);
-    return captions;
+    return this.request<Captions>({ id: this.nextId++, type: "pushAudio", samples: buffer, flush }, [buffer]);
   }
 
   dispose(): void {

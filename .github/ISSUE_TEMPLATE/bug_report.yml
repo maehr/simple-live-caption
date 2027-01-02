@@ -38,8 +38,8 @@ body:
   - type: input
     id: system
     attributes:
-      label: Operating system and GPU
-      placeholder: macOS 26, Apple M5 Pro
+      label: Operating system
+      placeholder: macOS 26
     validations:
       required: true
   - type: textarea
