@@ -1,6 +1,6 @@
 # Live Captions
 
-Live Captions is a static web app. It shows live microphone speech as large captions. Speech recognition runs locally in the browser on WebGPU. The app uses no inference server.
+Live Captions is a static web app. It shows live microphone speech as large captions. [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) recognizes the speech locally in the browser. It runs on WebAssembly on the CPU, with one thread. The app uses no inference server.
 
 Use it on a laptop display or a projector during a conversation, a meeting, or a presentation.
 
@@ -8,20 +8,20 @@ Use it on a laptop display or a projector during a conversation, a meeting, or a
 
 ## Features
 
-- One multilingual model for English, German, and French. The model detects the language itself.
+- English, German, and French. The app detects the language after **Start**.
+- The status shows the language, for example **Listening: German**.
 - Streaming recognition. Text appears while the speaker talks.
-- Normal view: model status, Start/Stop, transcript, Copy, Download TXT, Clear.
+- Provisional text is dimmed. Provisional text can change. Final text does not change.
+- Normal view: status, Start/Stop, transcript, Copy, Download TXT, Clear.
 - Fullscreen captions: the last 3–5 lines, white text on near-black, font size controls.
 - Audio and transcript text stay on the device. The app stores no audio.
 - After the first download, the browser keeps the model. Later launches load it from the cache.
 
 ## Requirements
 
-- A desktop Chromium browser (Chrome or Edge) with WebGPU.
+- A current desktop Chrome or Edge. WebGPU is not necessary.
 - The app must be served over HTTPS or from `localhost`.
-- About 800 MB of free browser storage for the model cache.
-
-WebGPU is required. The app does not support a CPU (WASM) backend. If WebGPU is not available, the app shows an error.
+- About 75 MB of browser storage for the model cache.
 
 ## Run and build
 
@@ -32,12 +32,12 @@ npm ci
 npm run dev        # development server on http://localhost:5173
 npm run build      # type check, then build to dist/
 npm run preview    # serve dist/ on http://localhost:4173
-npm test           # self-checks for feature extraction and transcript helpers
+npm test           # self-checks for transcript and speech event helpers
 ```
 
 ### Static hosting
 
-`dist/` is a static site. It needs no special response headers, because ONNX Runtime uses one WASM thread. The dev and preview servers still send COOP/COEP headers.
+`dist/` is a static site. It needs no special response headers.
 
 To serve the app under a sub-path, set `BASE_PATH` when you build:
 
@@ -49,76 +49,85 @@ The `Deploy` workflow builds the app this way and publishes it to GitHub Pages o
 
 ## Use
 
-1. Open the app. On the first launch, click **Download model (791 MB)**. A progress bar shows the download.
-2. Wait for the status **Ready**.
-3. Click **Start**. Allow the microphone.
-4. Click **Fullscreen captions** for the large view. Press Escape or **Exit** to go back. Recognition continues.
-5. Click **Stop** to release the microphone. The transcript stays. **Start** adds new text to the end.
-6. Use **Copy** or **Download TXT** for the full transcript. **Clear** deletes the transcript.
+1. Open the app.
+2. On the first launch, click **Download model (71 MB)**. A progress bar shows the download.
+3. Wait for the status **Ready**.
+4. Click **Start**.
+5. Allow the microphone.
+6. Speak. The status shows **Listening: detecting language…**.
+7. About 3 s after you begin to speak, the status shows the language, and the first text appears. The text includes the speech from before the detection.
+
+Other controls:
+
+- **Fullscreen captions** opens the large view. Press Escape or **Exit** to go back. Recognition continues.
+- **Stop** releases the microphone. The transcript stays. **Start** adds new text and detects the language again.
+- **Copy** and **Download TXT** give the full transcript.
+- **Clear** deletes the transcript. During a recording, the language stays.
+
+If you click **Stop** before the detection, the app detects the language from the available audio. Audio without speech gives no text. Before the detection, the app keeps the newest 10 s of silence, or 30 s if there was some speech.
 
 ## Model and sources
 
 | Item | Value |
 | --- | --- |
-| Model | NVIDIA Nemotron 3.5 ASR Streaming 0.6B, INT4 ONNX conversion |
-| Model files | [`onnx-community/nemotron-3.5-asr-streaming-0.6b-onnx-int4`](https://huggingface.co/onnx-community/nemotron-3.5-asr-streaming-0.6b-onnx-int4), revision `8364d9e2dd9da23789b480bdbba9e423717e42ee` |
-| Required model download | 791,030,625 bytes: `encoder.onnx` + `.data`, `decoder.onnx` + `.data`, `joint.onnx.data`, `tokenizer.json` |
-| Local model file | `public/joint-argmax.onnx` (2,158 bytes, from upstream) |
-| App code | Vendored from [People-11/Nemotron_Web](https://github.com/People-11/Nemotron_Web), commit `5b37ff1d9fb021db6d9db2ec3a4768e5ee6310e0` |
-| Runtime | `onnxruntime-web` 1.27.0, WebGPU execution provider. The WASM runtime (24 MB) is bundled in `dist/`. |
-| Language mode | `lang_id = 101` (model auto mode). The app removes the language tags (for example `<de-DE>`) from the text. |
-
-Local changes to the vendored engine:
-
-- `src/nemotron.ts`: WebGPU is required. A WebGPU failure is an error, not a silent WASM fallback. ORT uses one WASM thread, because the multi-thread build hangs during session creation in the Vite production build.
-- `src/nemotron-client.ts`: a worker crash rejects all pending requests.
-- `src/main.ts`, `index.html`, `src/style.css`: new UI and session logic. `src/transcript.ts`: new text helpers.
+| Models | [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR), revision `688bb321efd4609a4ff1378647faba0a6ce4e48e` |
+| English | `en-ru-uk.tzf.gz`, 33,400,935 bytes |
+| German and French | `fr-de.tzf.gz`, 32,274,593 bytes |
+| Voice activity detection | `silero_vad.onnx.gz`, 1,936,861 bytes |
+| Language detection | `tinylid.bin.gz`, 3,877,996 bytes |
+| Total model download | 71,490,385 bytes |
+| Runtime | `src/vendor/tinyasr.wasm`, 885,977 bytes. Copy of `web/tinyasr.wasm` from [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr), commit `82df8aaa266baacd80f54f80459028dd24e55b31` |
+| Runtime SHA-256 | `feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7` |
+| Microphone capture code | In `src/main.ts`. From [People-11/Nemotron_Web](https://github.com/People-11/Nemotron_Web), commit `5b37ff1d9fb021db6d9db2ec3a4768e5ee6310e0` (MIT) |
 
 ### Licenses
 
 - This project: AGPL-3.0-only (`LICENSE`). If you run a changed version as a public service, offer its source code to its users.
-- Vendored Nemotron_Web code: © 2026 People-11. Its original permission notice must stay with the code. It is in `public/THIRD_PARTY_NOTICES.txt` and ships with the app.
-- The ONNX model card states the NVIDIA Open Model License. The upstream NVIDIA model card states OpenMDW-1.1. Both license texts are in `public/`. Check the model terms before you redistribute the model.
-- Third-party notices: `public/THIRD_PARTY_NOTICES.txt`.
+- TinyASR: Apache-2.0 (`public/LICENSE.Apache-2.0.txt`).
+- Silero VAD: MIT.
+- Nemotron_Web code: © 2026 People-11 (MIT). Its permission notice must stay with the code.
+- Third-party notices: `public/THIRD_PARTY_NOTICES.txt`. They ship with the app.
 
 ## Test results
 
-Tested configuration: MacBook Pro, Apple M5 Pro (20-core GPU), 48 GB RAM, macOS 26.7.3, Google Chrome 159.0.8154.59, WebGPU on Metal.
-
-The automated tests use Playwright with Chrome. A fake microphone plays WAV files made with macOS `say` (voices Samantha, Anna, Thomas). Commands:
+The browser tests use Playwright with Chrome. A fake microphone plays WAV files made with macOS `say`. The audio script needs `ffmpeg`.
 
 ```bash
 scripts/e2e/make-audio.sh
 npm run build && npm run preview   # in a second terminal
 node scripts/e2e/run.mjs lang --wav scripts/e2e/audio/de.wav
-node scripts/e2e/run.mjs session   # also: offline, relaunch, denied, soak --minutes 60
+node scripts/e2e/run.mjs session   # also: offline, relaunch, denied, earlystop, switch, soak --minutes 60
 ```
 
-| Test | Result | Evidence |
-| --- | --- | --- |
-| Setup | Pass | The first launch downloads the model (about 30 s on this network) and shows Ready only after load. The model is 791,030,625 bytes. |
-| Languages (synthetic speech) | Pass | EN, DE, and FR text is correct and readable with the same model in auto mode. Some sentence boundaries lack punctuation. |
-| Languages (real speech) | **Manual** | Not tested with a real speaker. See [#2](https://github.com/maehr/simple-live-caption/issues/2). |
-| Live captions | Pass (synthetic) | Text grows during speech. The first text appears 2–4 s after Start; the test audio starts with 1 s of silence. No duplicated text. |
-| Fullscreen | Pass (automated) | Escape and Exit do not stop recognition. A+ and A− change the font size. |
-| Fullscreen readability at a distance | **Manual** | Not tested. See [#2](https://github.com/maehr/simple-live-caption/issues/2). |
-| Session | Pass | Stop releases the microphone track. Restart appends. Copy and TXT contain the full text. Clear removes the text, and old text does not come back. |
-| Hosting without COOP/COEP | Pass | The session test passes on a static server without these headers. The sub-path build loads under `/simple-live-caption/`. |
-| Local operation | Pass | Offline after load: recognition continues. Relaunch: 0 model requests go to the network; all 6 come from the service worker cache. Only `localhost` and Hugging Face hosts are contacted. |
-| Failure | Pass | Denied microphone, blocked model download, and missing WebGPU each show an error message. |
-| Live reliability, 60 min | **Manual** | See [#2](https://github.com/maehr/simple-live-caption/issues/2). A fake-microphone run stopped early at 18 min with an audio backlog of 0–200 ms. |
-| CPU backend | Not supported | Not exposed and not tested. |
+The `lang` test gets the expected language from the WAV file name: `en.wav`, `de.wav`, or `fr.wav`. The `silence` test needs `--wav` with 15 s of silence before the German clip.
+
+Tested configuration: MacBook Pro, Apple M5 Pro, 48 GB RAM, macOS 26.7.3, Google Chrome. All speech is synthetic, with one clip for each language.
+
+| Test | Result |
+| --- | --- |
+| Language detection, EN / DE / FR | Correct for all three clips. No first words are lost. The model writes "Norgen" for "Morgen" in the German clip, also with a fixed language. |
+| Time from speech start to the first caption | 2.7–2.9 s. The app detects the language in this time. |
+| Detection threshold, 138 start points in the clips | 1.5 s of speech: no error. 1 s: one error. |
+| Session: restart, copy, export, fullscreen, clear | Pass |
+| Offline after load, relaunch from cache, denied microphone | Pass |
+| 15 s of silence before speech, Stop before the detection | Pass |
+| German and then English in one session | Pass |
+| Sub-path on a static server without COOP/COEP headers | Pass |
+| Memory of the browser tab process, model loaded / during a recording | 608 MB / 635 MB |
 
 ## Known limitations
 
-- WebGPU is required. Safari, Firefox, and mobile browsers are not supported.
-- The model processes audio in 560 ms chunks. Text appears in steps of about half a second.
-- The engine has no provisional versus final text. The app shows all text the same way.
-- Auto language mode can misread the first words of an utterance. Swiss German and code-switching are not claimed.
-- The browser must give a 16 kHz `AudioContext`. Chromium does this.
+- The app detects one language for each recording. Another language later in the recording can give wrong text or no text. Click **Stop** and **Start** to detect again.
+- Only English, German, and French are available. The app shows other speech as one of these languages.
+- Swiss German and code-switching are not claimed.
+- TinyASR sometimes drops or changes a word at the start of a sentence.
+- After **Start**, the first text appears about 3 s after the speaker begins. The detection needs 1.5 s of speech.
 - If recognition falls more than 4 s behind live audio, capture stops with an error. The transcript stays.
+- Recognition uses about 40% of the time of the audio on an Apple M5 Pro. A computer that is more than two times slower can reach this limit.
+- The browser must give a 16 kHz `AudioContext`. Chrome and Edge do this.
 - A cold launch without network is not supported. The page itself is not cached for offline use.
-- Clearing site data removes the model cache. The next launch downloads the model again.
+- Clearing site data removes the model. The next launch downloads it again.
+- Not tested: real speakers, slower computers, noise, a 60-minute run, Firefox, and Safari.
 
 ## Contributing
 

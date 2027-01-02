@@ -4,7 +4,7 @@ Thank you for your help. This project follows the [Code of Conduct](CODE_OF_COND
 
 ## Set up
 
-Use Node.js 20.19 or later and a desktop Chromium browser with WebGPU.
+Use Node.js 20.19 or later and a desktop Chromium browser.
 
 ```bash
 npm ci
@@ -29,7 +29,6 @@ npm run dev
 ## Rules
 
 - Keep audio and transcript text on the device. Do not add analytics or calls to external services.
-- Do not rewrite the vendored engine code only to change its style. Mark each local change with a `Local change:` comment.
 - Record user-facing changes in `CHANGELOG.md`.
 
 ## Versions

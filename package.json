@@ -10,10 +10,8 @@
     "preview": "vite preview --configLoader runner",
     "test": "node --experimental-strip-types scripts/selfcheck.ts"
   },
-  "dependencies": {
-    "onnxruntime-web": "1.27.0"
-  },
   "devDependencies": {
+    "@types/node": "26.1.1",
     "playwright": "1.57.0",
     "typescript": "5.9.3",
     "vite": "7.3.6"

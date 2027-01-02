@@ -1,7 +1,7 @@
 // Dev-only E2E harness for simple-live-caption. Usage:
-//   node scripts/e2e/run.mjs <scenario> [--url URL] [--wav PATH] [--minutes N]
+//   node scripts/e2e/run.mjs <lang|session|offline|relaunch|denied|silence|earlystop|switch|soak> [--url URL] [--wav PATH] [--minutes N]
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
-import { resolve, dirname, join } from 'node:path';
+import { resolve, dirname, join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const { chromium } = await import('playwright');
 
@@ -16,12 +16,20 @@ const resultsDir = join(here, 'results');
 mkdirSync(resultsDir, { recursive: true });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const MIN = 60e3;
+// Expected detection result and first words per test clip.
+const CLIPS = {
+  en: ['English', 'The morning meeting'],
+  // The model writes "am Norgen" for this synthetic clip, so the check stops before that word.
+  de: ['German', 'Die Besprechung am'],
+  fr: ['French', 'La réunion du matin'],
+};
+const DETECTING = 'Listening: detecting language…';
 
 // Network bookkeeping. Hugging Face hosts are expected; others are foreign.
 const isHF = h => /(^|\.)(huggingface\.co|hf\.co)$/.test(h);
 const isLocal = h => ['localhost', '127.0.0.1', '[::1]', new URL(url).hostname].includes(h);
 const isHttp = u => /^https?:/.test(u);
-const net = { hosts: new Set(), hfNet: 0, hfSW: 0, hfFailed: 0 };
+const net = { hosts: new Set(), hfNet: 0, hfFailed: 0 };
 
 const fail = [];
 const check = (name, ok, detail = '') => {
@@ -30,7 +38,7 @@ const check = (name, ok, detail = '') => {
 };
 
 const profileDir = join(here, scenario === 'denied' ? 'profile-denied' : 'profile');
-const baseArgs = ['--enable-unsafe-webgpu', '--autoplay-policy=no-user-gesture-required',
+const baseArgs = ['--autoplay-policy=no-user-gesture-required',
   '--use-fake-device-for-media-stream', '--use-file-for-fake-audio-capture=' + wav];
 const launchArgs = scenario === 'denied'
   ? [...baseArgs, '--deny-permission-prompts']
@@ -42,12 +50,8 @@ const context = await chromium.launchPersistentContext(profileDir, {
 });
 context.on('request', req => { if (isHttp(req.url())) net.hosts.add(new URL(req.url()).hostname); });
 context.on('response', resp => {
-  const req = resp.request();
-  if (!isHttp(req.url())) return;
-  const u = new URL(req.url());
-  if (!isHF(u.hostname)) return;
-  // SW-served: the page got it from the SW cache. A request made by the SW itself is network.
-  if (resp.fromServiceWorker() && !req.serviceWorker()) net.hfSW++; else net.hfNet++;
+  const u = resp.request().url();
+  if (isHttp(u) && isHF(new URL(u).hostname)) net.hfNet++;
 });
 context.on('requestfailed', req => {
   if (isHttp(req.url()) && isHF(new URL(req.url()).hostname)) net.hfFailed++;
@@ -57,6 +61,8 @@ const page = context.pages()[0] ?? await context.newPage();
 const state = () => page.evaluate(() => document.body.dataset.state);
 const slc = f => page.evaluate(f => window.__slc[f](), f);
 const errText = () => page.locator('#error').textContent().catch(() => '');
+const shownError = async () => (await page.locator('#error').isVisible().catch(() => false)) ? (await errText()).trim() : '';
+const statusText = () => page.locator('#status').textContent();
 async function waitState(names, timeout) {
   await page.waitForFunction(ns => ns.includes(document.body.dataset.state), names, { timeout });
   return state();
@@ -80,30 +86,37 @@ const summary = () => ({
   scenario,
   hosts: [...net.hosts].sort(),
   hfNetwork: net.hfNet,
-  hfServiceWorker: net.hfSW,
   hfFailed: net.hfFailed,
   foreignHosts: [...net.hosts].filter(h => !isLocal(h) && !isHF(h)).sort(),
 });
 
 const scenarios = {
   async lang() {
+    const [language, firstWords] = CLIPS[basename(wav, '.wav')] ?? [];
+    if (!language) throw new Error('lang needs --wav en.wav, de.wav or fr.wav');
     await ready();
-    const ep = await slc('ep');
-    console.log('ep=' + ep);
     await page.click('#toggle');
-    const t0 = Date.now(); let firstAt = null;
+    const t0 = Date.now(); let languageAt = null; let firstAt = null; let status = ''; let lastLog = t0;
     while (Date.now() - t0 < 30e3) {
-      await sleep(2e3);
+      await sleep(100);
+      const s = await statusText();
       const len = (await slc('text')).length;
-      if (len && firstAt === null) firstAt = (Date.now() - t0) / 1e3;
-      console.log('t=' + ((Date.now() - t0) / 1e3).toFixed(0) + 's textLength=' + len);
+      const t = (Date.now() - t0) / 1e3;
+      if (s.startsWith('Listening: ') && s !== DETECTING) { status = s; languageAt ??= t; }
+      if (len && firstAt === null) firstAt = t;
+      if (Date.now() - lastLog >= 2e3) {
+        lastLog = Date.now();
+        console.log('t=' + t.toFixed(0) + 's textLength=' + len);
+      }
     }
     await page.click('#toggle');
     await ready(2 * MIN);
     const text = await slc('text');
     console.log('FINAL TEXT:\n' + text);
-    check('webgpu ep', ep === 'webgpu', 'ep=' + ep);
-    check('text non-empty', text.length > 0, 'len=' + text.length + ' firstTextAt=' + firstAt + 's');
+    console.log('languageAt=' + languageAt + 's firstTextAt=' + firstAt + 's');
+    check('detected language', status === 'Listening: ' + language, 'status="' + status + '"');
+    check('text non-empty', text.length > 0, 'len=' + text.length);
+    check('first words present', text.startsWith(firstWords), 'expected start "' + firstWords + '"');
   },
 
   async session() {
@@ -147,8 +160,12 @@ const scenarios = {
     check('fullscreen does not interrupt', st === 'recording' && after > before, 'state=' + st + ' len ' + before + '->' + after);
 
     if (await page.locator('#fs-exit').isVisible().catch(() => false)) await page.click('#fs-exit');
+    const listening = await statusText();
     await page.click('#clear');
     await sleep(4e3);
+    const afterClear = await statusText();
+    check('clear keeps language', listening !== DETECTING && listening.startsWith('Listening: ') && afterClear === listening,
+      'before="' + listening + '" after="' + afterClear + '"');
     await page.click('#toggle');
     await ready(2 * MIN);
     const cleared = await slc('text');
@@ -166,7 +183,7 @@ const scenarios = {
 
   async relaunch() {
     await ready();
-    check('no HF network requests', net.hfNet === 0, 'network=' + net.hfNet + ' sw=' + net.hfSW);
+    check('no HF network requests', net.hfNet === 0, 'network=' + net.hfNet);
   },
 
   async denied() {
@@ -175,11 +192,77 @@ const scenarios = {
     if (await page.isEnabled('#toggle').catch(() => false)) await page.click('#toggle').catch(() => {});
     const t0 = Date.now(); let msg = '';
     while (Date.now() - t0 < MIN) {
-      msg = (await page.locator('#error').isVisible().catch(() => false)) ? (await errText()).trim() : '';
+      msg = await shownError();
       if (msg) break;
       await sleep(1e3);
     }
     check('error shown within 60 s', msg.length > 0, 'state=' + (await state()) + ' error="' + msg + '"');
+  },
+
+  // Needs --wav with 15 s of silence followed by the de clip.
+  async silence() {
+    await ready();
+    await page.click('#toggle');
+    const t0 = Date.now();
+    await sleep(12e3);
+    const st = await state();
+    const status = await statusText();
+    const early = await slc('text');
+    const err = await shownError();
+    check('silence keeps detecting', st === 'recording' && !early && !err && status === DETECTING,
+      'state=' + st + ' len=' + early.length + ' status="' + status + '" error="' + err + '"');
+    await sleep(Math.max(0, t0 + 30e3 - Date.now()));
+    const detected = await statusText();
+    await page.click('#toggle');
+    await ready(2 * MIN);
+    const text = await slc('text');
+    console.log('FINAL TEXT:\n' + text);
+    check('detected language', detected === 'Listening: German', 'status="' + detected + '"');
+    check('first words present', text.startsWith(CLIPS.de[1]));
+  },
+
+  async earlystop() {
+    await ready();
+    for (const ms of [400, 2200]) {
+      await startStop(ms);
+      const st = await state();
+      const err = await shownError();
+      const text = await slc('text');
+      check('stop after ' + ms + ' ms', st === 'ready' && !err, 'state=' + st + ' error="' + err + '" text="' + text + '"');
+      if (ms === 400) check('no text without speech', text === '', 'len=' + text.length);
+    }
+  },
+
+  // Chrome reads one fake WAV per launch, so this scenario replaces the microphone.
+  async switch() {
+    await context.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        const audio = new AudioContext();
+        const bytes = Uint8Array.from(atob(window.__wav), c => c.charCodeAt(0));
+        const source = audio.createBufferSource();
+        source.buffer = await audio.decodeAudioData(bytes.buffer);
+        const destination = audio.createMediaStreamDestination();
+        source.connect(destination);
+        await audio.resume();
+        source.start();
+        return destination.stream;
+      };
+    });
+    await page.reload();
+    await ready();
+    for (const clip of ['de', 'en']) {
+      await page.evaluate(b64 => { window.__wav = b64; }, readFileSync(join(here, 'audio', clip + '.wav'), 'base64'));
+      await page.click('#toggle');
+      await sleep(12e3);
+      const status = await statusText();
+      check('detected ' + clip, status === 'Listening: ' + CLIPS[clip][0], 'status="' + status + '"');
+      await page.click('#toggle');
+      await ready(2 * MIN);
+    }
+    const text = await slc('text');
+    console.log('FINAL TEXT:\n' + text);
+    const de = text.indexOf('Die Besprechung');
+    check('both transcripts in order', de >= 0 && text.indexOf('morning meeting', de) > de);
   },
 
   async soak() {
@@ -210,7 +293,7 @@ const scenarios = {
 
 let code = 0;
 try {
-  if (!scenarios[scenario]) throw new Error('unknown scenario: ' + scenario + ' (lang|session|offline|relaunch|denied|soak)');
+  if (!scenarios[scenario]) throw new Error('unknown scenario: ' + scenario + ' (lang|session|offline|relaunch|denied|silence|earlystop|switch|soak)');
   await page.goto(url);
   await scenarios[scenario]();
 } catch (e) {

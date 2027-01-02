@@ -1,21 +1,17 @@
 import "./style.css";
-import { SAMPLE_RATE } from "./audio";
-import { enableModelCache, hasCompleteModelCache } from "./model-cache";
-import { NemotronClient } from "./nemotron-client";
+import { TinyAsrClient } from "./tinyasr-client";
+import { type Captions, type Language, MODEL_BYTES, SAMPLE_RATE } from "./tinyasr-events";
 import { captionTail, joinTranscript } from "./transcript";
 
-// The engine needs a prompt index. 101 is the model's own automatic language mode.
-const LANGUAGE_AUTO = 101;
 // Batch 20 ms worklet frames into 200 ms worker requests.
 const PUSH_SAMPLES = SAMPLE_RATE / 5;
 // Audio sent to the worker but not yet processed. Above this, capture stops with an error.
 const MAX_BACKLOG_MS = 4000;
 // Longest wait for the final flush on Stop before it counts as an engine failure.
 const FLUSH_TIMEOUT_MS = 15000;
+const LANGUAGE_NAMES: Record<Language, string> = { en: "English", de: "German", fr: "French" };
 const SCALE_MIN = 0.5;
 const SCALE_MAX = 3;
-// Bytes of the required model files at the pinned revision (see README).
-const MODEL_BYTES = 791_030_625;
 
 type AppState = "loading" | "ready" | "starting" | "recording" | "stopping" | "error";
 
@@ -24,15 +20,6 @@ interface MicrophoneSession {
   stream: MediaStream;
   source: MediaStreamAudioSourceNode;
   worklet: AudioWorkletNode;
-}
-
-interface CacheProgressMessage {
-  type: "model-cache-progress";
-  url: string;
-  loaded: number;
-  total: number;
-  done: boolean;
-  error: boolean;
 }
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -54,13 +41,15 @@ const setupBox = byId("setup");
 const downloadModelButton = byId<HTMLButtonElement>("download-model");
 const progressBar = byId<HTMLProgressElement>("progress");
 const progressLabel = byId("progress-label");
-const downloaded = new Map<string, number>();
 
-const model = new NemotronClient();
+let model = new TinyAsrClient();
+let downloadedBytes = 0;
 let state: AppState = "loading";
 let modelReady = false;
 let committed = ""; // text of finished streams in this session
-let live = ""; // cumulative text of the running stream
+let live = ""; // final text of the running stream
+let provisional = ""; // newest text of the running stream; the engine can still change it
+let language: Language | null = null; // detected once per Start
 let generation = 0; // incremented by Clear and by failures; stale results are dropped
 let microphone: MicrophoneSession | null = null;
 let batch: Float32Array[] = [];
@@ -73,7 +62,40 @@ let renderQueued = false;
 // ---- Rendering -------------------------------------------------------------
 
 function fullText(): string {
+  return joinTranscript(finalText(), provisional);
+}
+
+function finalText(): string {
   return joinTranscript(committed, live);
+}
+
+function showCaptions(captions: Captions): void {
+  live = captions.text;
+  provisional = captions.provisional;
+  if (state === "recording" && captions.language && captions.language !== language) {
+    language = captions.language;
+    setState("recording", `Listening: ${LANGUAGE_NAMES[language]}`);
+  }
+  render();
+}
+
+// Moves the text of the running stream into the session transcript.
+function commitLive(): void {
+  committed = fullText();
+  live = "";
+  provisional = "";
+  render();
+}
+
+// Shows `text` and dims its provisional end. An empty element keeps its placeholder.
+function setCaptionText(element: HTMLElement, text: string): void {
+  const start = Math.max(0, text.length - (fullText().length - finalText().length));
+  element.textContent = text.slice(0, start);
+  if (start === text.length) return;
+  const span = document.createElement("span");
+  span.className = "provisional";
+  span.textContent = text.slice(start);
+  element.append(span);
 }
 
 function render(): void {
@@ -83,9 +105,9 @@ function render(): void {
     renderQueued = false;
     const text = fullText();
     const atBottom = transcriptBox.scrollHeight - transcriptBox.scrollTop - transcriptBox.clientHeight < 40;
-    transcriptEl.textContent = text;
+    setCaptionText(transcriptEl, text);
     if (atBottom) transcriptBox.scrollTop = transcriptBox.scrollHeight;
-    if (!fsOverlay.hidden) captionsEl.textContent = captionTail(text);
+    if (!fsOverlay.hidden) setCaptionText(captionsEl, captionTail(text));
   });
 }
 
@@ -117,40 +139,33 @@ function clearError(): void {
 
 // ---- Model loading ---------------------------------------------------------
 
-navigator.serviceWorker?.addEventListener("message", (event: MessageEvent<CacheProgressMessage>) => {
-  const progress = event.data;
-  if (progress?.type !== "model-cache-progress" || progress.error) return;
-  downloaded.set(progress.url, progress.loaded);
-  const loaded = [...downloaded.values()].reduce((sum, bytes) => sum + bytes, 0);
+async function initialize(): Promise<void> {
+  void removeOldModelCache().catch(() => {});
+  // A cached model loads at once. Otherwise the user starts the download.
+  if (await model.isCached()) {
+    await loadModel("Loading cached model…");
+    return;
+  }
+  setupBox.hidden = false;
+  downloadModelButton.disabled = false;
+  setState("loading", "Model not downloaded");
+}
+
+// Version 0.1.0 kept a 791 MB model in this cache, behind a service worker. Free that space for earlier visitors.
+// Other apps can share this origin, so remove only these two items.
+async function removeOldModelCache(): Promise<void> {
+  await caches.delete("nemotron-8364d9e2");
+  const oldWorker = new URL(`${import.meta.env.BASE_URL}model-cache-sw.js`, location.href).href;
+  for (const registration of await navigator.serviceWorker.getRegistrations()) {
+    if (registration.active?.scriptURL === oldWorker) await registration.unregister();
+  }
+}
+
+function showDownload(loaded: number): void {
+  downloadedBytes = loaded;
   const fraction = Math.min(1, loaded / MODEL_BYTES);
   progressBar.value = fraction;
   progressLabel.textContent = `Downloading model: ${(loaded / 1e6).toFixed(0)} / ${(MODEL_BYTES / 1e6).toFixed(0)} MB (${Math.round(fraction * 100)}%)`;
-});
-
-async function initialize(): Promise<void> {
-  setState("loading", "Checking WebGPU…");
-  try {
-    const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
-    const adapter = await gpu?.requestAdapter().catch(() => null);
-    if (!adapter) {
-      throw new Error("WebGPU is required but not available. Use a current desktop Chrome or Edge with WebGPU enabled.");
-    }
-    setState("loading", "Preparing model cache…");
-    const cacheEnabled = await enableModelCache().catch(() => false);
-    if ("serviceWorker" in navigator && !cacheEnabled) {
-      throw new Error("The model cache could not start. Reload the page. Serve the app over HTTPS or localhost.");
-    }
-    // A cached model loads at once. Otherwise the user starts the download.
-    if (await hasCompleteModelCache().catch(() => false)) {
-      await loadModel("Loading cached model…");
-      return;
-    }
-    setupBox.hidden = false;
-    downloadModelButton.disabled = false;
-    setState("loading", "Model not downloaded");
-  } catch (error) {
-    failLoading(error);
-  }
 }
 
 async function loadModel(message: string): Promise<void> {
@@ -159,15 +174,14 @@ async function loadModel(message: string): Promise<void> {
   progressBar.hidden = false;
   progressBar.removeAttribute("value"); // indeterminate until bytes arrive
   progressLabel.textContent = message;
+  downloadedBytes = 0;
   setState("loading", message);
   try {
     await model.load((step) => {
-      // Download progress comes from the service worker; this shows the other steps.
-      if (!downloaded.size || [...downloaded.values()].reduce((a, b) => a + b, 0) >= MODEL_BYTES) {
-        progressLabel.textContent = `Preparing model: ${step}`;
-      }
+      // Do not replace the progress of a running download.
+      if (!downloadedBytes || downloadedBytes >= MODEL_BYTES) progressLabel.textContent = `Preparing model: ${step}`;
       setState("loading", `Loading model: ${step}`);
-    });
+    }, showDownload);
     modelReady = true;
     setupBox.hidden = true;
     setState("ready", "Ready");
@@ -179,8 +193,7 @@ async function loadModel(message: string): Promise<void> {
 function failLoading(error: unknown): void {
   showError(new Error(`Model loading failed. ${error instanceof Error ? error.message : String(error)}`));
   progressBar.hidden = true;
-  // Offer a retry only when the download panel is shown (a download or load failure).
-  downloadModelButton.disabled = setupBox.hidden;
+  downloadModelButton.disabled = false; // the user can retry
   setState("error", "Error");
 }
 
@@ -191,18 +204,11 @@ function pushToModel(samples: Float32Array, flush: boolean): Promise<void> {
   const count = samples.length;
   sentSamples += count;
   return model
-    .pushAudio(samples, flush, (text) => {
-      if (requestGeneration !== generation) return;
-      live = text;
-      render();
-    })
-    .then((progress) => {
-      ackedSamples += count;
-      if (requestGeneration !== generation) return;
-      live = progress.text;
-      render();
+    .pushAudio(samples, flush)
+    .finally(() => { ackedSamples += count; })
+    .then((captions) => {
+      if (requestGeneration === generation) showCaptions(captions);
     }, (error: unknown) => {
-      ackedSamples += count;
       if (requestGeneration === generation) void fail(error);
     });
 }
@@ -255,8 +261,10 @@ async function start(): Promise<void> {
     setState("error", "Error");
     return;
   }
-  model.startStream(LANGUAGE_AUTO);
+  model.startStream(false);
   live = "";
+  provisional = "";
+  language = null;
   batch = [];
   batchSamples = 0;
   const session = microphone;
@@ -267,7 +275,7 @@ async function start(): Promise<void> {
   session.stream.getAudioTracks()[0]?.addEventListener("ended", () => {
     if (microphone === session) void fail(new Error("The microphone input ended unexpectedly. The transcript is kept."));
   }, { once: true });
-  setState("recording", "Recording");
+  setState("recording", "Listening: detecting language…");
 }
 
 async function stop(): Promise<void> {
@@ -290,9 +298,7 @@ async function stop(): Promise<void> {
         .finally(() => clearTimeout(timer))
         .catch((error: unknown) => fail(error));
       if (stopGeneration === generation) {
-        committed = fullText();
-        live = "";
-        render();
+        commitLive();
       }
     }
   } finally {
@@ -306,10 +312,8 @@ async function stop(): Promise<void> {
 async function fail(error: unknown): Promise<void> {
   showError(error);
   // Keep the text that was already recognized and drop output that is still queued.
-  committed = fullText();
-  live = "";
+  commitLive();
   generation++;
-  render();
   const session = microphone;
   microphone = null;
   if (session) {
@@ -323,10 +327,11 @@ function clearTranscript(): void {
   generation++;
   committed = "";
   live = "";
+  provisional = "";
   // Audio captured before Clear must not reach the new stream.
   batch = [];
   batchSamples = 0;
-  if (state === "recording") model.startStream(LANGUAGE_AUTO);
+  if (state === "recording") model.startStream(true);
   render();
 }
 
@@ -430,7 +435,7 @@ function toggleCapture(): void {
 }
 
 async function enterFullscreen(): Promise<void> {
-  captionsEl.textContent = captionTail(fullText());
+  setCaptionText(captionsEl, captionTail(fullText()));
   fsOverlay.hidden = false;
   // The overlay fills the viewport even when the Fullscreen API is unavailable or refused.
   await document.documentElement.requestFullscreen?.().catch(() => undefined);
@@ -481,7 +486,11 @@ function flashStatus(message: string): void {
 
 downloadModelButton.addEventListener("click", () => {
   clearError();
-  downloaded.clear();
+  if (state === "error") {
+    // A crashed worker cannot load again, so a retry starts a new one.
+    model.dispose();
+    model = new TinyAsrClient();
+  }
   void loadModel("Starting download…");
 });
 toggleButton.addEventListener("click", toggleCapture);
@@ -499,7 +508,6 @@ Object.assign(window, {
   __slc: {
     text: fullText,
     backlogMs,
-    ep: () => (modelReady ? "webgpu" : ""),
     micActive: () => microphone?.stream.getTracks().some((track) => track.readyState === "live") ?? false,
   },
 });
