@@ -7,7 +7,7 @@ Use it on a laptop display or a projector during a conversation, a meeting, or a
 **Live app:** <https://maehr.github.io/simple-live-caption/>
 ## Features
 
-- English, German, French, Spanish, Italian, and Portuguese. The app detects the language after **Start**.
+- English, German, French, Spanish, Italian, and Portuguese. The app detects the language after **Start**, or you select it in the **Language** menu.
 - The status shows the language, for example **Listening: German**.
 - Streaming recognition. Text appears while the speaker talks.
 - Provisional text is dimmed. Provisional text can change. Final text does not change.
@@ -61,9 +61,20 @@ The `Deploy` workflow builds the app this way and publishes it to GitHub Pages o
 Other controls:
 
 - **Fullscreen captions** opens the large view. Press Escape or **Exit** to go back. Recognition continues.
-- **Stop** releases the microphone. The transcript stays. **Start** adds new text and detects the language again.
+- **Stop** releases the microphone. The transcript stays. **Start** adds new text. With **Auto**, it detects the language again.
 - **Copy** and **Download TXT** give the full transcript.
 - **Clear** deletes the transcript. During a recording, the language stays.
+
+### Select the language
+
+If the app detects the wrong language, select the correct one in the **Language** menu. You can do this before or during a recording.
+
+- **Auto** detects the language. This is the default.
+- A selected language turns off the detection. The browser keeps your selection for later visits.
+- During a recording, the new language applies to the speech after the change. The earlier final text stays as it is.
+- Change the language in a pause between sentences. If you change it during a sentence, the rest of that sentence can be missing. Dimmed text can also disappear.
+- To detect the language again during a recording, select a language and then **Auto**. If a language is already selected, select **Auto**.
+- The menu is not visible in fullscreen. Select the language in the normal view.
 
 ### Translate to English
 
@@ -71,6 +82,7 @@ Other controls:
 2. If the app shows **Download … translation**, click it. The browser downloads the language pack one time.
 
 - The app translates each sentence when its text is final. It does not translate provisional text.
+- If a language pack is missing, only the sentences in that language wait.
 - The switch is off after each page load.
 - English speech is not translated.
 - With the switch on, **Copy** and **Download TXT** give the original text and then the English text.
@@ -80,7 +92,7 @@ The browser supplies the translator and its language packs. The app sends no tex
 
 ### Stop before the detection
 
-If you click **Stop** before the detection, the app detects the language from the available audio. Audio without speech gives no text. Before the detection, the app keeps the newest 10 s of silence, or 30 s if there was some speech.
+With **Auto**, if you click **Stop** before the detection, the app detects the language from the available audio. Audio without speech gives no text. Before the detection, the app keeps the newest 10 s of silence, or 30 s if there was some speech.
 
 ## Model and sources
 
@@ -113,7 +125,7 @@ The browser tests use Playwright with Chrome. A fake microphone plays WAV files 
 scripts/e2e/make-audio.sh
 npm run build && npm run preview   # in a second terminal
 node scripts/e2e/run.mjs lang --wav scripts/e2e/audio/de.wav
-node scripts/e2e/run.mjs session   # also: offline, relaunch, denied, earlystop, switch, notranslator, soak --minutes 60
+node scripts/e2e/run.mjs session   # also: offline, relaunch, denied, earlystop, switch, language, missingpack, notranslator, soak --minutes 60
 node scripts/e2e/run.mjs translate --wav scripts/e2e/audio/de.wav
 ```
 
@@ -130,6 +142,7 @@ Tested configuration: MacBook Pro, Apple M5 Pro, 48 GB RAM, macOS 26.7.3, Google
 | Offline after load, relaunch from cache, denied microphone | Pass |
 | 15 s of silence before speech, Stop before the detection | Pass |
 | German and then English in one session | Pass |
+| Selected language: Clear, reload, change before the detection, change from English to German during a recording, back to Auto | Pass |
 | Translation of the DE / FR / ES / IT / PT clips: download, second recording, reload without network, Clear, error | Pass |
 | Time from a final sentence to its English text | Less than 50 ms, with the translator loaded. Sampled every 10 ms. |
 | Largest audio backlog, translation off / on | 400–800 ms / 400–800 ms |
@@ -139,14 +152,14 @@ Tested configuration: MacBook Pro, Apple M5 Pro, 48 GB RAM, macOS 26.7.3, Google
 
 ## Known limitations
 
-- The app detects one language for each recording. Another language later in the recording can give wrong text or no text. Click **Stop** and **Start** to detect again.
+- With **Auto**, the app detects the language one time for each recording. Another language later in the recording can give wrong text or no text. Select that language in the **Language** menu.
 - Only English, German, French, Spanish, Italian, and Portuguese are available. The app shows other speech as one of these languages.
 - The translation follows the recognized text, so recognition errors also change the English text.
 - The button for a language pack is not visible in fullscreen. Download the pack in the normal view.
 - Not tested: the translation in Edge.
 - Swiss German and code-switching are not claimed.
 - TinyASR sometimes drops or changes a word at the start of a sentence.
-- After **Start**, the first text appears about 3 s after the speaker begins. The detection needs 1.5 s of speech.
+- With **Auto**, the first text appears about 3 s after the speaker begins. The detection needs 1.5 s of speech.
 - If recognition falls more than 4 s behind live audio, capture stops with an error. The transcript stays.
 - Recognition uses about 40% of the time of the audio on an Apple M5 Pro. A computer that is more than two times slower can reach this limit.
 - The browser must give a 16 kHz `AudioContext`. Chrome and Edge do this.

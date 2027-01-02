@@ -83,7 +83,8 @@ async function handle(request: TinyAsrRequest): Promise<void> {
   try {
     let value: Captions | undefined;
     if (request.type === "load") await load(id);
-    else if (request.type === "startStream") startStream(request.keepLanguage);
+    else if (request.type === "startStream") startStream(request.language);
+    else if (request.type === "changeLanguage") value = changeLanguage(request.language);
     else value = pushAudio(new Float32Array(request.samples), request.flush);
     ctx.postMessage({ id, type: "result", value });
   } catch (error) {
@@ -228,11 +229,22 @@ function freeSession(x: Wasm): void {
   if (old) x.tinyasr_session_free(old);
 }
 
-function startStream(keepLanguage: boolean): void {
+function startStream(language: Language | null = captions.language): void {
   if (wasm) freeSession(wasm);
-  captions = { ...EMPTY_CAPTIONS, language: keepLanguage ? captions.language : null };
+  captions = { ...EMPTY_CAPTIONS, language };
   waiting = new Float32Array(0);
   unchecked = 0;
+}
+
+// Keeps `waiting`: without a session, its audio has no text yet and belongs to the new language.
+function changeLanguage(language: Language | null): Captions {
+  try {
+    if (wasm && session) fold(wasm, wasm.tinyasr_session_finish(session));
+    return captions;
+  } finally {
+    if (wasm) freeSession(wasm);
+    captions = { ...EMPTY_CAPTIONS, language };
+  }
 }
 
 // Returns null while there is too little speech. `flush` decides with the audio available.

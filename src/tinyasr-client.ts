@@ -1,8 +1,9 @@
-import { CACHE_NAME, type Captions, MODEL_URLS } from "./tinyasr-events";
+import { CACHE_NAME, type Captions, type Language, MODEL_URLS } from "./tinyasr-events";
 
 export type TinyAsrRequest =
   | { id: number; type: "load" }
-  | { id: number; type: "startStream"; keepLanguage: boolean }
+  | { id: number; type: "startStream"; language: Language | null | undefined }
+  | { id: number; type: "changeLanguage"; language: Language | null }
   | { id: number; type: "pushAudio"; samples: ArrayBuffer; flush: boolean };
 
 export type TinyAsrResponse =
@@ -78,10 +79,16 @@ export class TinyAsrClient {
     return this.request<void>({ id: this.nextId++, type: "load" }, [], { onStatus, onBytes });
   }
 
-  // Resets the stream. The language is detected again, unless `keepLanguage` is set.
-  startStream(keepLanguage: boolean): void {
+  // Resets the stream. With `null`, the language is detected. With `undefined`, the language of the old stream stays.
+  startStream(language: Language | null | undefined): void {
     // Fire-and-forget: a dead worker also rejects the next pushAudio.
-    void this.request<void>({ id: this.nextId++, type: "startStream", keepLanguage }).catch(() => {});
+    void this.request<void>({ id: this.nextId++, type: "startStream", language }).catch(() => {});
+  }
+
+  // Ends the stream and starts a new one with this language. With `null`, the language is detected.
+  // Resolves with the final text of the old stream. Audio that waits for the detection goes to the new stream.
+  changeLanguage(language: Language | null): Promise<Captions> {
+    return this.request<Captions>({ id: this.nextId++, type: "changeLanguage", language });
   }
 
   // Takes ownership of `samples` (16 kHz mono). `flush` ends the stream and finalizes its text.
