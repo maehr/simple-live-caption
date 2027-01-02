@@ -14,7 +14,7 @@ Use it on a laptop display or a projector during a conversation, a meeting, or a
 - Provisional text is dimmed. Provisional text can change. Final text does not change.
 - Optional translation to English. The English text appears below the original text.
 - Normal view: status, Start/Stop, transcript, Copy, Download TXT, Clear.
-- Fullscreen captions: the last 3–5 lines, white text on near-black, font size controls.
+- Fullscreen captions: the last 3–5 lines, white text on near-black, font size controls. With a translation, two lines for each language.
 - Audio and transcript text stay on the device. The app stores no audio.
 - After the first download, the browser keeps the model. Later launches load it from the cache.
 
@@ -132,11 +132,11 @@ Tested configuration: MacBook Pro, Apple M5 Pro, 48 GB RAM, macOS 26.7.3, Google
 | 15 s of silence before speech, Stop before the detection | Pass |
 | German and then English in one session | Pass |
 | Translation of the DE / FR / ES / IT / PT clips: download, second recording, reload without network, Clear, error | Pass |
-| Time from a final sentence to its English text | 10 ms or less |
+| Time from a final sentence to its English text | Less than 50 ms, with the translator loaded. Sampled every 10 ms. |
 | Largest audio backlog, translation off / on | 400–800 ms / 400–800 ms |
 | Browser without the Translator API | The switch is hidden. The captions work. |
 | Sub-path on a static server without COOP/COEP headers | Pass |
-| Memory of the browser tab process, model loaded / during a recording | 608 MB / 635 MB |
+| Memory of the browser tab process, model loaded / during a recording | 608 MB / 635 MB, measured with the earlier English model and without translation |
 
 ## Known limitations
 

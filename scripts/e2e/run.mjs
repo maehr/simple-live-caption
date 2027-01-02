@@ -276,11 +276,16 @@ const scenarios = {
     await context.addInitScript(() => {
       window.__slow = 0;
       window.__broken = false;
+      window.__started = 0;
+      window.__results = [];
       const translate = Translator.prototype.translate;
       Translator.prototype.translate = async function (...a) {
+        window.__started++;
         if (window.__slow) await new Promise(r => setTimeout(r, window.__slow));
         if (window.__broken) throw new Error('test error');
-        return translate.apply(this, a);
+        const result = await translate.apply(this, a);
+        window.__results.push(result);
+        return result;
       };
       window.__watch = () => {
         const w = window.__log = { backlog: 0, final: [], english: [] };
@@ -355,13 +360,17 @@ const scenarios = {
 
     // Clear while a slow translation runs.
     await page.evaluate(() => { window.__slow = 3000; });
-    await sleep(6e3);
+    await page.waitForFunction(() => window.__started > window.__results.length, null, { timeout: 30e3 });
+    const done = await page.evaluate(() => window.__results.length);
     await page.click('#clear');
-    await sleep(100);
+    const pending = await page.evaluate(n => window.__results.length === n, done);
     const cleared = await english();
+    await page.waitForFunction(n => window.__results.length > n, done, { timeout: 10e3 });
+    await sleep(300);
+    const late = await page.evaluate(n => window.__results[n], done);
+    const after = await english();
+    check('clear drops a running translation', pending && cleared === '' && !after.includes(late), 'late="' + late + '" english="' + after + '"');
     await page.evaluate(() => { window.__slow = 0; window.__broken = true; });
-    await sleep(3500);
-    check('clear drops translations', cleared === '' && !/three/i.test(await english()), 'english="' + await english() + '"');
 
     // A translation error does not stop the captions.
     const before = (await slc('text')).length;
