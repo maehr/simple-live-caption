@@ -4,7 +4,7 @@ Live Captions is a static web app. It shows live microphone speech as large capt
 
 Use it on a laptop display or a projector during a conversation, a meeting, or a presentation.
 
-**Live app:** <https://maehr.github.io/simple-live-caption/> · **Specification:** [#1](https://github.com/maehr/simple-live-caption/issues/1)
+**Live app:** <https://maehr.github.io/simple-live-caption/> · **Original specification (v0.1.0):** [#1](https://github.com/maehr/simple-live-caption/issues/1)
 
 ## Features
 
@@ -27,7 +27,7 @@ Use it on a laptop display or a projector during a conversation, a meeting, or a
 
 ## Run and build
 
-Use Node.js 20.19 or later.
+Use Node.js 22.12 or later.
 
 ```bash
 npm ci

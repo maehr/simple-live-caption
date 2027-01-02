@@ -4,7 +4,7 @@ Thank you for your help. This project follows the [Code of Conduct](CODE_OF_COND
 
 ## Set up
 
-Use Node.js 20.19 or later and a desktop Chromium browser.
+Use Node.js 22.12 or later and a desktop Chromium browser.
 
 ```bash
 npm ci
