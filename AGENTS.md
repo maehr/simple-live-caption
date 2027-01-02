@@ -2,7 +2,7 @@
 
 This repo is a static web app that shows live microphone captions with local speech recognition (TinyASR, WASM on the CPU, no WebGPU). It can translate them to English with the built-in Translator API of the browser.
 
-It follows the shared TypeScript specification (`20-AGENTS.typescript.md`) with these local limits. The app keeps the npm and Vite setup of People-11/Nemotron_Web. Biome, Vitest, Zod, and Node runtime rules do not apply. Issue #1 holds the original specification for v0.1.0. If it differs from `README.md` or this file, ignore issue #1.
+It follows the shared TypeScript specification (`20-AGENTS.typescript.md`) with these local limits. The app keeps the npm and Vite setup of People-11/Nemotron_Web. Biome, Vitest, Zod, and Node runtime rules do not apply. `README.md` describes the current behavior.
 
 ## 1. Tooling
 
