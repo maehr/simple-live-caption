@@ -10,6 +10,7 @@ import {
   SAMPLE_RATE,
   WIN_LENGTH,
 } from "../src/audio.ts";
+import { applyEvents, EMPTY_CAPTIONS } from "../src/tinyasr-events.ts";
 import { captionTail, joinTranscript, stripLanguageTags } from "../src/transcript.ts";
 
 assert.deepEqual(
@@ -128,3 +129,22 @@ assert.equal(joinTranscript("first", "second.<en-US>"), "first second.");
 assert.equal(captionTail("short"), "short");
 assert.equal(captionTail("alpha beta gamma delta", 10), "delta");
 console.log("transcript selfcheck ok");
+
+// TinyASR event reducer.
+const word = (text: string, join?: boolean) => ({ text, start: 0, end: 0, join });
+const partial = applyEvents(EMPTY_CAPTIONS, [{ type: "partial", open: [word("hel")], tail: [word("wor")] }]);
+assert.deepEqual(partial, { text: "", provisional: "hel wor" });
+assert.equal(applyEvents(partial, [{ type: "partial", open: [word("hello")], tail: [] }]).provisional, "hello");
+assert.equal(applyEvents(partial, [{ type: "partial", open: [], tail: [] }]).provisional, "");
+const committed = applyEvents(partial, [{ type: "commit", words: [word("Hello")] }]);
+assert.deepEqual(committed, { text: "Hello", provisional: "" });
+assert.deepEqual(applyEvents(committed, [{ type: "commit", words: [word("world"), word("s", true)] }]), {
+  text: "Hello worlds",
+  provisional: "",
+});
+assert.deepEqual(applyEvents(partial, [{ type: "replace", words: [word("New"), word("text.")] }]), {
+  text: "New text.",
+  provisional: "",
+});
+assert.deepEqual(applyEvents(partial, [{ type: "eou", at: 1, p: 0.9 }]), partial);
+console.log("tinyasr events selfcheck ok");

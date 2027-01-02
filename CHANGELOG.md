@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+### Added
+
+- TinyASR prototype: a second engine for English, German, or French on WebAssembly, selected with the Speech engine list or `?engine=`.
+
 ## [0.1.0] - 2026-12-09
 
 ### Added

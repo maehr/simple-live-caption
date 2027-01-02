@@ -89,20 +89,25 @@ const scenarios = {
   async lang() {
     await ready();
     const ep = await slc('ep');
+    const engine = new URL(url).searchParams.get('engine') ?? '';
+    const expectedEp = engine.startsWith('tiny') ? 'wasm' : 'webgpu';
     console.log('ep=' + ep);
     await page.click('#toggle');
-    const t0 = Date.now(); let firstAt = null;
+    const t0 = Date.now(); let firstAt = null; let lastLog = t0;
     while (Date.now() - t0 < 30e3) {
-      await sleep(2e3);
+      await sleep(100);
       const len = (await slc('text')).length;
       if (len && firstAt === null) firstAt = (Date.now() - t0) / 1e3;
-      console.log('t=' + ((Date.now() - t0) / 1e3).toFixed(0) + 's textLength=' + len);
+      if (Date.now() - lastLog >= 2e3) {
+        lastLog = Date.now();
+        console.log('t=' + ((Date.now() - t0) / 1e3).toFixed(0) + 's textLength=' + len);
+      }
     }
     await page.click('#toggle');
     await ready(2 * MIN);
     const text = await slc('text');
     console.log('FINAL TEXT:\n' + text);
-    check('webgpu ep', ep === 'webgpu', 'ep=' + ep);
+    check('engine ep', ep === expectedEp, 'ep=' + ep + ' expected=' + expectedEp);
     check('text non-empty', text.length > 0, 'len=' + text.length + ' firstTextAt=' + firstAt + 's');
   },
 

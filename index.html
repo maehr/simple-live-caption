@@ -22,9 +22,11 @@
         <button id="clear" type="button" class="secondary">Clear</button>
       </div>
 
+      <label class="engine">Speech engine <select id="engine" disabled></select></label>
+
       <section id="setup" class="setup" hidden>
-        <p>The speech model runs in this browser. It is a one-time download of about 791 MB. The browser keeps it for later visits.</p>
-        <button id="download-model" type="button" disabled>Download model (791 MB)</button>
+        <p id="setup-text"></p>
+        <button id="download-model" type="button" disabled>Download model</button>
         <progress id="progress" max="1" hidden></progress>
         <p id="progress-label" class="progress-label" aria-live="polite"></p>
       </section>
@@ -38,14 +40,14 @@
       <footer class="footer">
         <p><strong>About.</strong> Speech recognition runs locally in this browser. Audio and text stay on this device.</p>
         <p>
-          Model: <a href="https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b" target="_blank" rel="noreferrer">NVIDIA Nemotron 3.5 ASR Streaming 0.6B</a> (ONNX int4).
+          Model: <a id="model-link" target="_blank" rel="noreferrer"></a>.
           <a href="https://github.com/maehr/simple-live-caption" target="_blank" rel="noreferrer">Source code (AGPL-3.0)</a>
         </p>
       </footer>
     </main>
 
     <div id="fs" class="fs" hidden>
-      <div class="fs-captions"><p id="captions" class="captions"></p></div>
+      <div class="fs-captions"><div class="captions"><p id="captions"></p></div></div>
       <div class="fs-controls">
         <span class="fs-status"><span class="dot" aria-hidden="true"></span><span id="fs-status">Ready</span></span>
         <span class="spacer"></span>

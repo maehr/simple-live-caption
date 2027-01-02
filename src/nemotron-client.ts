@@ -65,6 +65,13 @@ export class NemotronClient {
     });
   }
 
+  // Local change: free the worker and its GPU memory when the user selects another engine.
+  dispose(): void {
+    this.worker.terminate();
+    for (const entry of this.pending.values()) entry.reject(new Error("The speech engine was closed."));
+    this.pending.clear();
+  }
+
   load(onStatus: (message: string) => void): Promise<void> {
     return this.request<void>({ id: this.nextId++, type: "load" }, [], { onStatus });
   }

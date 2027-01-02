@@ -1,6 +1,6 @@
 # Live Captions
 
-Live Captions is a static web app. It shows live microphone speech as large captions. Speech recognition runs locally in the browser on WebGPU. The app uses no inference server.
+Live Captions is a static web app. It shows live microphone speech as large captions. Speech recognition runs locally in the browser. Nemotron uses WebGPU. The app uses no inference server.
 
 Use it on a laptop display or a projector during a conversation, a meeting, or a presentation.
 
@@ -17,11 +17,11 @@ Use it on a laptop display or a projector during a conversation, a meeting, or a
 
 ## Requirements
 
-- A desktop Chromium browser (Chrome or Edge) with WebGPU.
+- A desktop Chromium browser (Chrome or Edge). Nemotron also needs WebGPU.
 - The app must be served over HTTPS or from `localhost`.
 - About 800 MB of free browser storage for the model cache.
 
-WebGPU is required. The app does not support a CPU (WASM) backend. If WebGPU is not available, the app shows an error.
+For Nemotron, WebGPU is required. Nemotron does not support a CPU (WASM) backend. If WebGPU is not available, Nemotron shows an error. TinyASR needs no WebGPU.
 
 ## Run and build
 
@@ -81,6 +81,35 @@ Local changes to the vendored engine:
 - The ONNX model card states the NVIDIA Open Model License. The upstream NVIDIA model card states OpenMDW-1.1. Both license texts are in `public/`. Check the model terms before you redistribute the model.
 - Third-party notices: `public/THIRD_PARTY_NOTICES.txt`.
 
+## TinyASR (prototype)
+
+TinyASR is a second speech engine. It is a prototype for [#14](https://github.com/maehr/simple-live-caption/issues/14). Nemotron stays the default engine.
+
+To select TinyASR, use the **Speech engine** list in the page. You can also set the URL parameter `engine`:
+
+- `?engine=nemotron`: Nemotron. This is the default.
+- `?engine=tiny-en`: TinyASR, English.
+- `?engine=tiny-de`: TinyASR, German.
+- `?engine=tiny-fr`: TinyASR, French.
+
+Select one language. TinyASR has no automatic language detection in this app.
+
+TinyASR runs on WebAssembly on the CPU. It uses one thread. It needs no WebGPU.
+
+The model download is about 35 MB for each language group. German and French share one file.
+
+TinyASR shows provisional text dimmed. Provisional text can change. Final text does not change.
+
+| Item | Value |
+| --- | --- |
+| Models | [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR), revision `688bb321efd4609a4ff1378647faba0a6ce4e48e` |
+| Language file, English | `en-ru-uk.tzf.gz`, 33,400,935 bytes |
+| Language file, German and French | `fr-de.tzf.gz`, 32,274,593 bytes |
+| Voice activity detection | `silero_vad.onnx.gz`, 1,936,861 bytes |
+| Runtime | `src/vendor/tinyasr.wasm`, 885,977 bytes. Copy of `web/tinyasr.wasm` from [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr), commit `82df8aaa266baacd80f54f80459028dd24e55b31` |
+| Runtime SHA-256 | `feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7` |
+| Licenses | Apache-2.0 (`public/LICENSE.Apache-2.0.txt`). Silero VAD: MIT. Notices: `public/THIRD_PARTY_NOTICES.txt`. |
+
 ## Test results
 
 Tested configuration: MacBook Pro, Apple M5 Pro (20-core GPU), 48 GB RAM, macOS 26.7.3, Google Chrome 159.0.8154.59, WebGPU on Metal.
@@ -107,13 +136,13 @@ node scripts/e2e/run.mjs session   # also: offline, relaunch, denied, soak --min
 | Local operation | Pass | Offline after load: recognition continues. Relaunch: 0 model requests go to the network; all 6 come from the service worker cache. Only `localhost` and Hugging Face hosts are contacted. |
 | Failure | Pass | Denied microphone, blocked model download, and missing WebGPU each show an error message. |
 | Live reliability, 60 min | **Manual** | See [#2](https://github.com/maehr/simple-live-caption/issues/2). A fake-microphone run stopped early at 18 min with an audio backlog of 0–200 ms. |
-| CPU backend | Not supported | Not exposed and not tested. |
+| Nemotron CPU backend | Not supported | Not exposed and not tested. |
 
 ## Known limitations
 
-- WebGPU is required. Safari, Firefox, and mobile browsers are not supported.
+- For Nemotron, WebGPU is required. Safari, Firefox, and mobile browsers are not supported for Nemotron.
 - The model processes audio in 560 ms chunks. Text appears in steps of about half a second.
-- The engine has no provisional versus final text. The app shows all text the same way.
+- Nemotron has no provisional versus final text. For Nemotron, the app shows all text the same way.
 - Auto language mode can misread the first words of an utterance. Swiss German and code-switching are not claimed.
 - The browser must give a 16 kHz `AudioContext`. Chromium does this.
 - If recognition falls more than 4 s behind live audio, capture stops with an error. The transcript stays.
