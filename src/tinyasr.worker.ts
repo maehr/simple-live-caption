@@ -56,12 +56,12 @@ const ERROR_LENGTH = 512;
 // 0 is the library default (4). The demo uses 1, which is about 15% faster, but it drops more words at sentence starts.
 const BEAM = 0;
 
-// Speech needed to detect the language. With 1 s, one of 138 start points in the test clips gave a wrong language.
+// Speech needed to detect the language. In the test clips, 1 of 234 start points gives a wrong language. With 1 s, 7 are wrong.
 const MIN_SPEECH = 1.5 * SAMPLE_RATE;
 // Audio kept before the detection: without speech, and with too little speech.
 const KEEP_SILENCE = 10 * SAMPLE_RATE;
 const KEEP_SPEECH = 30 * SAMPLE_RATE;
-const CANDIDATES = new TextEncoder().encode("en,de,fr\0");
+const CANDIDATES = new TextEncoder().encode("en,de,fr,es,it,pt\0");
 const CODE_LENGTH = 32;
 
 let wasm: Wasm | null = null;
@@ -131,11 +131,11 @@ async function load(id: number): Promise<void> {
 
   ctx.postMessage({ id, type: "status", message: "Loading the speech model…" });
   try {
-    const [english, germanFrench, vad, lid] = await Promise.all(files.map(gunzip));
-    const en = loadModel(wasm, english, vad);
-    const deFr = loadModel(wasm, germanFrench, vad);
+    const [enEsItPt, frDe, vad, lid] = await Promise.all(files.map(gunzip));
+    const en = loadModel(wasm, enEsItPt, vad);
+    const de = loadModel(wasm, frDe, vad);
     detector = loadDetector(wasm, lid, vad);
-    models = { en, de: deFr, fr: deFr };
+    models = { en, es: en, it: en, pt: en, de, fr: de };
   } catch (error) {
     // A damaged file must not stay in the cache, and a trap can leave the instance unusable.
     await Promise.all(MODEL_URLS.map((url) => cache?.delete(url))).catch(() => {});

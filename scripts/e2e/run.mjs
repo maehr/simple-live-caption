@@ -1,5 +1,5 @@
 // Dev-only E2E harness for simple-live-caption. Usage:
-//   node scripts/e2e/run.mjs <lang|session|offline|relaunch|denied|silence|earlystop|switch|soak> [--url URL] [--wav PATH] [--minutes N]
+//   node scripts/e2e/run.mjs <lang|session|offline|relaunch|denied|silence|earlystop|switch|translate|notranslator|soak> [--url URL] [--wav PATH] [--minutes N]
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { resolve, dirname, join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +22,9 @@ const CLIPS = {
   // The model writes "am Norgen" for this synthetic clip, so the check stops before that word.
   de: ['German', 'Die Besprechung am'],
   fr: ['French', 'La réunion du matin'],
+  es: ['Spanish', 'La reunión de la mañana'],
+  it: ['Italian', 'La riunione del mattino'],
+  pt: ['Portuguese', 'A reunião da manhã'],
 };
 const DETECTING = 'Listening: detecting language…';
 
@@ -47,6 +50,8 @@ const permissions = scenario === 'denied' ? [] : ['microphone', 'clipboard-read'
 
 const context = await chromium.launchPersistentContext(profileDir, {
   channel: 'chrome', headless: false, args: launchArgs, permissions, acceptDownloads: true,
+  // Chrome gets the language packs through its component updater.
+  ignoreDefaultArgs: scenario === 'translate' ? ['--disable-component-update'] : [],
 });
 context.on('request', req => { if (isHttp(req.url())) net.hosts.add(new URL(req.url()).hostname); });
 context.on('response', resp => {
@@ -93,7 +98,7 @@ const summary = () => ({
 const scenarios = {
   async lang() {
     const [language, firstWords] = CLIPS[basename(wav, '.wav')] ?? [];
-    if (!language) throw new Error('lang needs --wav en.wav, de.wav or fr.wav');
+    if (!language) throw new Error('lang needs --wav with one of: ' + Object.keys(CLIPS).join(', '));
     await ready();
     await page.click('#toggle');
     const t0 = Date.now(); let languageAt = null; let firstAt = null; let status = ''; let lastLog = t0;
@@ -265,6 +270,127 @@ const scenarios = {
     check('both transcripts in order', de >= 0 && text.indexOf('morning meeting', de) > de);
   },
 
+  // Needs --wav with a clip that is not English. The first run for a language downloads its pack.
+  async translate() {
+    // Logs the backlog, and the time when each sentence becomes final and when the English text grows.
+    await context.addInitScript(() => {
+      window.__slow = 0;
+      window.__broken = false;
+      window.__started = 0;
+      window.__results = [];
+      const translate = Translator.prototype.translate;
+      Translator.prototype.translate = async function (...a) {
+        window.__started++;
+        if (window.__slow) await new Promise(r => setTimeout(r, window.__slow));
+        if (window.__broken) throw new Error('test error');
+        const result = await translate.apply(this, a);
+        window.__results.push(result);
+        return result;
+      };
+      window.__watch = () => {
+        const w = window.__log = { backlog: 0, final: [], english: [] };
+        let finals = 0, length = window.__slc.english().length;
+        clearInterval(window.__timer);
+        window.__timer = setInterval(() => {
+          w.backlog = Math.max(w.backlog, window.__slc.backlogMs());
+          const node = document.querySelector('#transcript').firstChild;
+          const text = node?.nodeType === Node.TEXT_NODE ? node.data : ''; // not the provisional span
+          const n = (text.match(/[.!?…](?=\s|$)/g) ?? []).length;
+          if (n > finals) { finals = n; w.final.push(Math.round(performance.now())); }
+          const now = window.__slc.english().length;
+          if (now > length) { length = now; w.english.push(Math.round(performance.now())); }
+        }, 10);
+      };
+    });
+    await page.reload();
+    await ready();
+    const english = () => slc('english');
+    const hasEnglish = () => page.waitForFunction(() => window.__slc.english(), null, { timeout: 2 * MIN });
+    const watch = () => page.evaluate(() => window.__watch());
+    const log = name => page.evaluate(() => window.__log).then(l => console.log(name, JSON.stringify(l)));
+
+    // Translation off, then on during the recording. The pause before the click is longer than a user activation.
+    await watch();
+    await page.click('#toggle');
+    await sleep(15e3);
+    check('off: no English text', await english() === '' && !(await page.isVisible('#english-section')));
+    await log('OFF');
+    await page.click('#translate');
+    await sleep(6e3);
+    const download = await page.isVisible('#download-pack');
+    console.log('pack download needed: ' + download);
+    if (download) await page.click('#download-pack');
+    await hasEnglish();
+    check('captions continue', await state() === 'recording');
+    await page.click('#toggle');
+    await ready(2 * MIN);
+
+    // Second recording, with the whole clip.
+    await page.click('#clear');
+    await watch();
+    await page.click('#toggle');
+    await sleep(20e3);
+    await page.click('#fullscreen');
+    await sleep(500);
+    await page.screenshot({ path: join(resultsDir, 'translate-fullscreen.png') });
+    await page.click('#fs-exit');
+    await sleep(10e3);
+    await page.click('#toggle');
+    await ready(2 * MIN);
+    await sleep(500);
+    await log('ON');
+    const original = await slc('text');
+    const result = await english();
+    console.log('ORIGINAL:\n' + original + '\nENGLISH:\n' + result);
+    // The Italian clip has "bilancio", which can become "balance sheet".
+    check('expected words', /budget|balance/i.test(result) && /colleagues/i.test(result));
+    await page.screenshot({ path: join(resultsDir, 'translate-normal.png') });
+    await page.click('#copy');
+    await sleep(300);
+    check('copy has both texts', await page.evaluate(() => navigator.clipboard.readText()) === original + '\n\n' + result);
+
+    // After a reload, without network.
+    await page.reload();
+    await ready();
+    await context.setOffline(true);
+    await page.click('#translate');
+    await page.click('#toggle');
+    await hasEnglish();
+    check('works after reload, offline', !(await page.isVisible('#download-pack')));
+
+    // Clear while a slow translation runs.
+    await page.evaluate(() => { window.__slow = 3000; });
+    await page.waitForFunction(() => window.__started > window.__results.length, null, { timeout: 30e3 });
+    const done = await page.evaluate(() => window.__results.length);
+    await page.click('#clear');
+    const pending = await page.evaluate(n => window.__results.length === n, done);
+    const cleared = await english();
+    await page.waitForFunction(n => window.__results.length > n, done, { timeout: 10e3 });
+    await sleep(300);
+    const late = await page.evaluate(n => window.__results[n], done);
+    const after = await english();
+    check('clear drops a running translation', pending && cleared === '' && !after.includes(late), 'late="' + late + '" english="' + after + '"');
+    await page.evaluate(() => { window.__slow = 0; window.__broken = true; });
+
+    // A translation error does not stop the captions.
+    const before = (await slc('text')).length;
+    await page.waitForFunction(() => document.querySelector('#translate-note').textContent.includes('could not'), null, { timeout: 30e3 });
+    await sleep(4e3);
+    check('captions continue after an error', await state() === 'recording' && (await slc('text')).length > before);
+    await page.click('#toggle');
+    await ready(2 * MIN);
+    await context.setOffline(false);
+  },
+
+  async notranslator() {
+    await context.addInitScript(() => { delete window.Translator; });
+    await page.reload();
+    await ready();
+    check('control hidden', !(await page.isVisible('#translate')));
+    await startStop(12e3);
+    check('captions work', (await slc('text')).length > 0);
+  },
+
   async soak() {
     await ready();
     await page.click('#toggle');
@@ -293,11 +419,11 @@ const scenarios = {
 
 let code = 0;
 try {
-  if (!scenarios[scenario]) throw new Error('unknown scenario: ' + scenario + ' (lang|session|offline|relaunch|denied|silence|earlystop|switch|soak)');
+  if (!scenarios[scenario]) throw new Error('unknown scenario: ' + scenario + ' (lang|session|offline|relaunch|denied|silence|earlystop|switch|translate|notranslator|soak)');
   await page.goto(url);
   await scenarios[scenario]();
 } catch (e) {
-  check('scenario ran', false, String(e.message).split('\n')[0]);
+  check('scenario ran', false, String(e.message).split('\n').slice(0, 4).join(' | '));
 } finally {
   await page.screenshot({ path: join(resultsDir, scenario + '.png') }).catch(() => {});
   const s = summary();

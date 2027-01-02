@@ -16,6 +16,7 @@
       <div class="controls">
         <button id="toggle" type="button" disabled>Start</button>
         <button id="fullscreen" type="button">Fullscreen captions</button>
+        <label id="translate-control" class="switch" hidden><input id="translate" type="checkbox" role="switch" autocomplete="off" /> Translate to English</label>
         <span class="spacer"></span>
         <button id="copy" type="button" class="secondary">Copy</button>
         <button id="download" type="button" class="secondary">Download TXT</button>
@@ -23,8 +24,8 @@
       </div>
 
       <section id="setup" class="setup" hidden>
-        <p>The speech model runs in this browser. It is a one-time download of about 71 MB. The browser keeps it for later visits.</p>
-        <button id="download-model" type="button" disabled>Download model (71 MB)</button>
+        <p>The speech model runs in this browser. It is a one-time download of about 70 MB. The browser keeps it for later visits.</p>
+        <button id="download-model" type="button" disabled>Download model (70 MB)</button>
         <progress id="progress" max="1" hidden></progress>
         <p id="progress-label" class="progress-label" aria-live="polite"></p>
       </section>
@@ -35,8 +36,16 @@
         <p id="transcript" class="transcript" data-placeholder="The transcript appears here."></p>
       </section>
 
+      <section id="english-section" class="english-section" aria-label="English translation" hidden>
+        <p id="translate-note" class="progress-label" role="status"></p>
+        <button id="download-pack" type="button" hidden></button>
+        <div id="english-box" class="transcript-box">
+          <p id="english" class="transcript" data-placeholder="The English translation appears here. English speech is not translated."></p>
+        </div>
+      </section>
+
       <footer class="footer">
-        <p><strong>About.</strong> Speech recognition runs locally in this browser. Audio and text stay on this device.</p>
+        <p><strong>About.</strong> Speech recognition runs locally in this browser. Audio and text stay on this device. The translation uses the built-in translator of the browser.</p>
         <p>
           Model: <a href="https://huggingface.co/TelegramMessenger/TinyASR" target="_blank" rel="noreferrer">TinyASR</a>.
           <a href="https://github.com/maehr/simple-live-caption" target="_blank" rel="noreferrer">Source code (AGPL-3.0)</a>
@@ -45,7 +54,7 @@
     </main>
 
     <div id="fs" class="fs" hidden>
-      <div class="fs-captions"><div class="captions"><p id="captions"></p></div></div>
+      <div class="fs-captions"><div class="captions"><p id="captions"></p></div><div class="captions english-captions"><p id="english-captions"></p></div></div>
       <div class="fs-controls">
         <span class="fs-status"><span class="dot" aria-hidden="true"></span><span id="fs-status">Ready</span></span>
         <span class="spacer"></span>
