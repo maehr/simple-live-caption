@@ -55,7 +55,7 @@ The `Deploy` workflow builds the app this way and publishes it to GitHub Pages o
 4. Click **Start**.
 5. Allow the microphone.
 6. Speak. The status shows **Listening: detecting language…**.
-7. After about 1.5 s of speech, the status shows the language. The text includes the speech from before the detection.
+7. About 3 s after you begin to speak, the status shows the language, and the first text appears. The text includes the speech from before the detection.
 
 Other controls:
 
@@ -105,7 +105,7 @@ Tested configuration: MacBook Pro, Apple M5 Pro, 48 GB RAM, macOS 26.7.3, Google
 
 | Test | Result |
 | --- | --- |
-| Language detection, EN / DE / FR | Correct for all three clips. The first words are present. |
+| Language detection, EN / DE / FR | Correct for all three clips. No first words are lost. The model writes "Norgen" for "Morgen" in the German clip, also with a fixed language. |
 | Time from speech start to the first caption | 2.7–2.9 s. The app detects the language in this time. |
 | Detection threshold, 138 start points in the clips | 1.5 s of speech: no error. 1 s: one error. |
 | Session: restart, copy, export, fullscreen, clear | Pass |
@@ -123,10 +123,11 @@ Tested configuration: MacBook Pro, Apple M5 Pro, 48 GB RAM, macOS 26.7.3, Google
 - TinyASR sometimes drops or changes a word at the start of a sentence.
 - After **Start**, the first text appears about 3 s after the speaker begins. The detection needs 1.5 s of speech.
 - If recognition falls more than 4 s behind live audio, capture stops with an error. The transcript stays.
+- Recognition uses about 40% of the time of the audio on an Apple M5 Pro. A computer that is more than two times slower can reach this limit.
 - The browser must give a 16 kHz `AudioContext`. Chrome and Edge do this.
 - A cold launch without network is not supported. The page itself is not cached for offline use.
 - Clearing site data removes the model. The next launch downloads it again.
-- Not tested: real speakers, noise, a 60-minute run, Firefox, and Safari.
+- Not tested: real speakers, slower computers, noise, a 60-minute run, Firefox, and Safari.
 
 ## Contributing
 

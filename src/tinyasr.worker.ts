@@ -56,7 +56,7 @@ const ERROR_LENGTH = 512;
 // 0 is the library default (4). The demo uses 1, which is about 15% faster, but it drops more words at sentence starts.
 const BEAM = 0;
 
-// Speech needed to detect the language. With 1 s, some test clips gave a wrong language.
+// Speech needed to detect the language. With 1 s, one of 138 start points in the test clips gave a wrong language.
 const MIN_SPEECH = 1.5 * SAMPLE_RATE;
 // Audio kept before the detection: without speech, and with too little speech.
 const KEEP_SILENCE = 10 * SAMPLE_RATE;
