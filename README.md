@@ -71,8 +71,8 @@ If the app detects the wrong language, select the correct one in the **Language*
 
 - **Auto** detects the language. This is the default.
 - A selected language turns off the detection. The browser keeps your selection for later visits.
-- During a recording, the new language applies to the speech after the change. The earlier text stays as it is.
-- The sentence that is spoken during the change can be incomplete.
+- During a recording, the new language applies to the speech after the change. The earlier final text stays as it is.
+- Change the language in a pause between sentences. If you change it during a sentence, the rest of that sentence can be missing. Dimmed text can also disappear.
 - To detect the language again during a recording, select a language and then **Auto**. If a language is already selected, select **Auto**.
 - The menu is not visible in fullscreen. Select the language in the normal view.
 
