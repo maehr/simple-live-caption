@@ -2,7 +2,7 @@
 
 export const SAMPLE_RATE = 16_000;
 
-export type Language = "en" | "de" | "fr";
+export type Language = "en" | "de" | "fr" | "es" | "it" | "pt";
 
 // The text of the running stream. `provisional` can still change; `text` is final.
 export interface Captions {
@@ -50,8 +50,8 @@ export function applyEvents(state: Captions, events: readonly TinyAsrEvent[]): C
 export const CACHE_NAME = "tinyasr-688bb321";
 
 // The model files are pinned. Do not use models.json: its links are not pinned.
-// The worker depends on this order: English, German and French, voice activity, language detection.
-export const MODEL_URLS = ["en-ru-uk.tzf.gz", "fr-de.tzf.gz", "silero_vad.onnx.gz", "tinylid.bin.gz"].map(
+// The worker depends on this order: English, Spanish, Italian and Portuguese, then German and French, voice activity, language detection.
+export const MODEL_URLS = ["en-es-it-pt.tzf.gz", "fr-de.tzf.gz", "silero_vad.onnx.gz", "tinylid.bin.gz"].map(
   (file) => `https://huggingface.co/TelegramMessenger/TinyASR/resolve/688bb321efd4609a4ff1378647faba0a6ce4e48e/models/${file}`,
 );
-export const MODEL_BYTES = 71_490_385;
+export const MODEL_BYTES = 70_291_291;

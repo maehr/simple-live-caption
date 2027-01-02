@@ -9,7 +9,14 @@ const PUSH_SAMPLES = SAMPLE_RATE / 5;
 const MAX_BACKLOG_MS = 4000;
 // Longest wait for the final flush on Stop before it counts as an engine failure.
 const FLUSH_TIMEOUT_MS = 15000;
-const LANGUAGE_NAMES: Record<Language, string> = { en: "English", de: "German", fr: "French" };
+const LANGUAGE_NAMES: Record<Language, string> = {
+  en: "English",
+  de: "German",
+  fr: "French",
+  es: "Spanish",
+  it: "Italian",
+  pt: "Portuguese",
+};
 const SCALE_MIN = 0.5;
 const SCALE_MAX = 3;
 

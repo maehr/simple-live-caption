@@ -22,6 +22,9 @@ const CLIPS = {
   // The model writes "am Norgen" for this synthetic clip, so the check stops before that word.
   de: ['German', 'Die Besprechung am'],
   fr: ['French', 'La réunion du matin'],
+  es: ['Spanish', 'La reunión de la mañana'],
+  it: ['Italian', 'La riunione del mattino'],
+  pt: ['Portuguese', 'A reunião da manhã'],
 };
 const DETECTING = 'Listening: detecting language…';
 
@@ -93,7 +96,7 @@ const summary = () => ({
 const scenarios = {
   async lang() {
     const [language, firstWords] = CLIPS[basename(wav, '.wav')] ?? [];
-    if (!language) throw new Error('lang needs --wav en.wav, de.wav or fr.wav');
+    if (!language) throw new Error('lang needs --wav with one of: ' + Object.keys(CLIPS).join(', '));
     await ready();
     await page.click('#toggle');
     const t0 = Date.now(); let languageAt = null; let firstAt = null; let status = ''; let lastLog = t0;

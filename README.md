@@ -8,7 +8,7 @@ Use it on a laptop display or a projector during a conversation, a meeting, or a
 
 ## Features
 
-- English, German, and French. The app detects the language after **Start**.
+- English, German, French, Spanish, Italian, and Portuguese. The app detects the language after **Start**.
 - The status shows the language, for example **Listening: German**.
 - Streaming recognition. Text appears while the speaker talks.
 - Provisional text is dimmed. Provisional text can change. Final text does not change.
@@ -50,7 +50,7 @@ The `Deploy` workflow builds the app this way and publishes it to GitHub Pages o
 ## Use
 
 1. Open the app.
-2. On the first launch, click **Download model (71 MB)**. A progress bar shows the download.
+2. On the first launch, click **Download model (70 MB)**. A progress bar shows the download.
 3. Wait for the status **Ready**.
 4. Click **Start**.
 5. Allow the microphone.
@@ -71,11 +71,11 @@ If you click **Stop** before the detection, the app detects the language from th
 | Item | Value |
 | --- | --- |
 | Models | [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR), revision `688bb321efd4609a4ff1378647faba0a6ce4e48e` |
-| English | `en-ru-uk.tzf.gz`, 33,400,935 bytes |
+| English, Spanish, Italian, and Portuguese | `en-es-it-pt.tzf.gz`, 32,201,841 bytes |
 | German and French | `fr-de.tzf.gz`, 32,274,593 bytes |
 | Voice activity detection | `silero_vad.onnx.gz`, 1,936,861 bytes |
 | Language detection | `tinylid.bin.gz`, 3,877,996 bytes |
-| Total model download | 71,490,385 bytes |
+| Total model download | 70,291,291 bytes |
 | Runtime | `src/vendor/tinyasr.wasm`, 885,977 bytes. Copy of `web/tinyasr.wasm` from [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr), commit `82df8aaa266baacd80f54f80459028dd24e55b31` |
 | Runtime SHA-256 | `feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7` |
 | Microphone capture code | In `src/main.ts`. From [People-11/Nemotron_Web](https://github.com/People-11/Nemotron_Web), commit `5b37ff1d9fb021db6d9db2ec3a4768e5ee6310e0` (MIT) |
@@ -99,15 +99,15 @@ node scripts/e2e/run.mjs lang --wav scripts/e2e/audio/de.wav
 node scripts/e2e/run.mjs session   # also: offline, relaunch, denied, earlystop, switch, soak --minutes 60
 ```
 
-The `lang` test gets the expected language from the WAV file name: `en.wav`, `de.wav`, or `fr.wav`. The `silence` test needs `--wav` with 15 s of silence before the German clip.
+The `lang` test gets the expected language from the WAV file name, for example `de.wav`. The `silence` test needs `--wav` with 15 s of silence before the German clip.
 
 Tested configuration: MacBook Pro, Apple M5 Pro, 48 GB RAM, macOS 26.7.3, Google Chrome. All speech is synthetic, with one clip for each language.
 
 | Test | Result |
 | --- | --- |
-| Language detection, EN / DE / FR | Correct for all three clips. No first words are lost. The model writes "Norgen" for "Morgen" in the German clip, also with a fixed language. |
+| Language detection, EN / DE / FR / ES / IT / PT | Correct for all six clips. No first words are lost. The model writes "Norgen" for "Morgen" in the German clip, also with a fixed language. |
 | Time from speech start to the first caption | 2.7–2.9 s. The app detects the language in this time. |
-| Detection threshold, 138 start points in the clips | 1.5 s of speech: no error. 1 s: one error. |
+| Detection threshold, 234 start points in the clips, in Node.js | 1.5 s of speech: one error (Portuguese detected as Spanish). 1 s: seven errors. 3 s: no error. |
 | Session: restart, copy, export, fullscreen, clear | Pass |
 | Offline after load, relaunch from cache, denied microphone | Pass |
 | 15 s of silence before speech, Stop before the detection | Pass |
@@ -118,7 +118,7 @@ Tested configuration: MacBook Pro, Apple M5 Pro, 48 GB RAM, macOS 26.7.3, Google
 ## Known limitations
 
 - The app detects one language for each recording. Another language later in the recording can give wrong text or no text. Click **Stop** and **Start** to detect again.
-- Only English, German, and French are available. The app shows other speech as one of these languages.
+- Only English, German, French, Spanish, Italian, and Portuguese are available. The app shows other speech as one of these languages.
 - Swiss German and code-switching are not claimed.
 - TinyASR sometimes drops or changes a word at the start of a sentence.
 - After **Start**, the first text appears about 3 s after the speaker begins. The detection needs 1.5 s of speech.
