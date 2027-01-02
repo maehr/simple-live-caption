@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repo is a static web app that shows live microphone captions with local speech recognition (TinyASR, WASM on the CPU, no WebGPU).
+This repo is a static web app that shows live microphone captions with local speech recognition (TinyASR, WASM on the CPU, no WebGPU). It can translate them to English with the built-in Translator API of the browser.
 
 It follows the shared TypeScript specification (`20-AGENTS.typescript.md`) with these local limits. The app keeps the npm and Vite setup of People-11/Nemotron_Web. Biome, Vitest, Zod, and Node runtime rules do not apply. Issue #1 holds the product specification.
 
@@ -29,7 +29,7 @@ npm test           # scripts/selfcheck.ts
 
 ## 3. Code
 
-**Structure.** Use ESM only. Keep pure logic in small modules, for example `src/transcript.ts`. Keep DOM, audio, and worker access in `src/main.ts`. `src/vendor/tinyasr.wasm` is a vendored binary. Do not change it without an update of the checksum in `README.md`. The microphone capture code in `src/main.ts` is from Nemotron_Web.
+**Structure.** Use ESM only. Keep pure logic in small modules, for example `src/transcript.ts`. Keep DOM, audio, and worker access in `src/main.ts`. Keep Translator API access in `src/translation.ts`. `src/vendor/tinyasr.wasm` is a vendored binary. Do not change it without an update of the checksum in `README.md`. The microphone capture code in `src/main.ts` is from Nemotron_Web.
 
 **Types.** Keep `strict` TypeScript. Use `unknown` for untrusted input. Never use `any` to suppress an error. Use `import type` for a type-only import.
 
@@ -80,5 +80,6 @@ These rules apply only to TypeScript that runs in a browser.
 Local rules:
 
 * Keep microphone audio and transcript text on the device. Send no data to a server, an analytics service, or an external API.
-* Fetch model files only from the pinned Hugging Face revision.
+* Fetch model files only from the pinned Hugging Face revision. Exception: the browser can supply and update the translation model of its built-in Translator API.
+* Never use a cloud translation service.
 * Never show simulated captions as recognition output.

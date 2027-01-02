@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - Automatic language detection for English, German, French, Spanish, Italian, and Portuguese after each Start. The status shows the language.
 - Dimmed provisional text.
+- Optional translation to English with the built-in translator of Chrome and Edge. The English text appears below the original text, and in Copy and Download TXT.
 
 ### Changed
 

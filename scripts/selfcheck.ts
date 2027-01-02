@@ -1,12 +1,26 @@
 import assert from "node:assert/strict";
 import { applyEvents, EMPTY_CAPTIONS } from "../src/tinyasr-events.ts";
-import { captionTail, joinTranscript } from "../src/transcript.ts";
+import { captionTail, completeSentences, englishText, joinTranscript, splitSentences } from "../src/transcript.ts";
 
 assert.equal(joinTranscript("", "first"), "first");
 assert.equal(joinTranscript("first", ""), "first");
 assert.equal(joinTranscript("first", "second"), "first second");
 assert.equal(captionTail("short"), "short");
 assert.equal(captionTail("alpha beta gamma delta", 10), "delta");
+
+// Sentences: unchanged ones keep their translation, and an open one waits.
+const first = splitSentences("Guten Tag. Das Budget", "de");
+assert.deepEqual(first.map((sentence) => sentence.text), ["Guten Tag.", "Das Budget"]);
+assert.equal(completeSentences(first).length, 1);
+if (first[0]) first[0].english = "Hello.";
+const grown = splitSentences("Guten Tag. Das Budget ist da.", "de", first);
+assert.equal(grown[0]?.english, "Hello.");
+assert.equal(grown[1]?.english, undefined);
+assert.equal(completeSentences(grown).length, 2);
+assert.equal(englishText(grown), "Hello.");
+const spokenEnglish = splitSentences("It is done.", "en");
+assert.equal(englishText(spokenEnglish), "");
+assert.equal(englishText([...grown, ...spokenEnglish]), "Hello. It is done.");
 console.log("transcript selfcheck ok");
 
 // TinyASR event reducer.

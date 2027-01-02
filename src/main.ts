@@ -1,7 +1,8 @@
 import "./style.css";
 import { TinyAsrClient } from "./tinyasr-client";
 import { type Captions, type Language, MODEL_BYTES, SAMPLE_RATE } from "./tinyasr-events";
-import { captionTail, joinTranscript } from "./transcript";
+import { captionTail, completeSentences, englishText, joinTranscript, type Sentence, splitSentences } from "./transcript";
+import { canTranslate, loadTranslator, needsDownload } from "./translation";
 
 // Batch 20 ms worklet frames into 200 ms worker requests.
 const PUSH_SAMPLES = SAMPLE_RATE / 5;
@@ -48,6 +49,13 @@ const setupBox = byId("setup");
 const downloadModelButton = byId<HTMLButtonElement>("download-model");
 const progressBar = byId<HTMLProgressElement>("progress");
 const progressLabel = byId("progress-label");
+const translateSwitch = byId<HTMLInputElement>("translate");
+const englishSection = byId("english-section");
+const englishBox = byId("english-box");
+const englishEl = byId("english");
+const englishCaptionsEl = byId("english-captions");
+const packButton = byId<HTMLButtonElement>("download-pack");
+const translateNote = byId("translate-note");
 
 let model = new TinyAsrClient();
 let downloadedBytes = 0;
@@ -57,6 +65,10 @@ let committed = ""; // text of finished streams in this session
 let live = ""; // final text of the running stream
 let provisional = ""; // newest text of the running stream; the engine can still change it
 let language: Language | null = null; // detected once per Start
+let finished: Sentence[] = []; // sentences of `committed`
+let current: Sentence[] = []; // sentences of `live`
+let translating = false;
+let packNeeded: Language | null = null; // translation waits for the download of this language pack
 let generation = 0; // incremented by Clear and by failures; stale results are dropped
 let microphone: MicrophoneSession | null = null;
 let batch: Float32Array[] = [];
@@ -79,18 +91,24 @@ function finalText(): string {
 function showCaptions(captions: Captions): void {
   live = captions.text;
   provisional = captions.provisional;
-  if (state === "recording" && captions.language && captions.language !== language) {
+  if (captions.language && captions.language !== language) {
     language = captions.language;
-    setState("recording", `Listening: ${LANGUAGE_NAMES[language]}`);
+    if (state === "recording") setState("recording", `Listening: ${LANGUAGE_NAMES[language]}`);
+    if (language !== "en") void preparePack(language);
   }
+  if (language) current = splitSentences(live, language, current);
+  void translatePending();
   render();
 }
 
 // Moves the text of the running stream into the session transcript.
 function commitLive(): void {
+  if (language) finished.push(...splitSentences(joinTranscript(live, provisional), language, current));
+  current = [];
   committed = fullText();
   live = "";
   provisional = "";
+  void translatePending();
   render();
 }
 
@@ -115,7 +133,87 @@ function render(): void {
     setCaptionText(transcriptEl, text);
     if (atBottom) transcriptBox.scrollTop = transcriptBox.scrollHeight;
     if (!fsOverlay.hidden) setCaptionText(captionsEl, captionTail(text));
+    renderEnglish();
   });
+}
+
+// ---- Translation -----------------------------------------------------------
+
+function english(): string {
+  return translateSwitch.checked ? englishText([...finished, ...current]) : "";
+}
+
+function renderEnglish(): void {
+  const text = english();
+  englishSection.hidden = !translateSwitch.checked;
+  fsOverlay.classList.toggle("bilingual", text !== "");
+  englishCaptionsEl.textContent = captionTail(text);
+  if (englishEl.textContent === text) return;
+  englishEl.textContent = text;
+  englishBox.scrollTop = englishBox.scrollHeight;
+}
+
+// Returns false if translation must wait for a language pack. Then a button asks for the click that the browser needs.
+async function preparePack(source: Language): Promise<boolean> {
+  if (!translateSwitch.checked) return false;
+  const needed = await needsDownload(source).catch(() => false);
+  packNeeded = needed ? source : null;
+  packButton.hidden = !needed;
+  packButton.textContent = `Download ${LANGUAGE_NAMES[source]} translation`;
+  if (needed) translateNote.textContent = "The browser needs a one-time download of a language pack.";
+  return !needed;
+}
+
+// Translates the final sentences in order, one at a time. Errors stay here, so the captions continue.
+// Clear replaces the sentence lists, so a late result has no effect.
+async function translatePending(): Promise<void> {
+  if (translating || packNeeded || !translateSwitch.checked) return;
+  translating = true;
+  try {
+    for (;;) {
+      const sentence = [...finished, ...completeSentences(current)].find((item) => item.english === undefined);
+      if (!sentence || !translateSwitch.checked) return;
+      const source = sentence.language as Language;
+      if (!(await preparePack(source))) return;
+      try {
+        sentence.english = await (await loadTranslator(source)).translate(sentence.text);
+        translateNote.textContent = "";
+      } catch (error) {
+        console.error(error);
+        sentence.english = sentence.text;
+        translateNote.textContent = "A sentence could not be translated. The original text is shown.";
+      }
+      render();
+    }
+  } finally {
+    translating = false;
+  }
+}
+
+async function downloadPack(): Promise<void> {
+  if (!packNeeded) return;
+  packButton.disabled = true;
+  try {
+    await loadTranslator(packNeeded, (fraction) => {
+      translateNote.textContent = `Downloading language pack: ${Math.round(fraction * 100)}%`;
+    });
+    packNeeded = null;
+    packButton.hidden = true;
+    translateNote.textContent = "";
+  } catch (error) {
+    console.error(error);
+    translateNote.textContent = "The language pack download failed. Try again.";
+  } finally {
+    packButton.disabled = false;
+  }
+  void translatePending();
+}
+
+function toggleTranslation(): void {
+  packNeeded = null;
+  if (language && language !== "en") void preparePack(language);
+  void translatePending();
+  render();
 }
 
 function setState(next: AppState, message: string): void {
@@ -332,6 +430,8 @@ async function fail(error: unknown): Promise<void> {
 
 function clearTranscript(): void {
   generation++;
+  finished = [];
+  current = [];
   committed = "";
   live = "";
   provisional = "";
@@ -442,8 +542,8 @@ function toggleCapture(): void {
 }
 
 async function enterFullscreen(): Promise<void> {
-  setCaptionText(captionsEl, captionTail(fullText()));
   fsOverlay.hidden = false;
+  render();
   // The overlay fills the viewport even when the Fullscreen API is unavailable or refused.
   await document.documentElement.requestFullscreen?.().catch(() => undefined);
 }
@@ -466,9 +566,14 @@ function scaleCaptions(step: number): void {
   document.documentElement.style.setProperty("--cap-scale", String(captionScale));
 }
 
+// The original text, then the English text if translation is on.
+function exportText(): string {
+  return [fullText(), english()].filter(Boolean).join("\n\n");
+}
+
 async function copyTranscript(): Promise<void> {
   try {
-    await navigator.clipboard.writeText(fullText());
+    await navigator.clipboard.writeText(exportText());
     flashStatus("Copied");
   } catch (error) {
     showError(new Error(`Copy failed. ${error instanceof Error ? error.message : String(error)}`));
@@ -477,7 +582,7 @@ async function copyTranscript(): Promise<void> {
 
 function downloadTranscript(): void {
   const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
-  const url = URL.createObjectURL(new Blob([fullText() + "\n"], { type: "text/plain;charset=utf-8" }));
+  const url = URL.createObjectURL(new Blob([exportText() + "\n"], { type: "text/plain;charset=utf-8" }));
   const link = Object.assign(document.createElement("a"), { href: url, download: `transcript-${stamp}.txt` });
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -509,11 +614,15 @@ byId("fs-larger").addEventListener("click", () => scaleCaptions(0.1));
 byId("copy").addEventListener("click", () => void copyTranscript());
 byId("download").addEventListener("click", downloadTranscript);
 byId("clear").addEventListener("click", clearTranscript);
+byId("translate-control").hidden = !canTranslate;
+translateSwitch.addEventListener("change", toggleTranslation);
+packButton.addEventListener("click", () => void downloadPack());
 
 // Test hook for scripts/e2e. It exposes state only, never audio.
 Object.assign(window, {
   __slc: {
     text: fullText,
+    english,
     backlogMs,
     micActive: () => microphone?.stream.getTracks().some((track) => track.readyState === "live") ?? false,
   },

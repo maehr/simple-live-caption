@@ -12,6 +12,7 @@ Use it on a laptop display or a projector during a conversation, a meeting, or a
 - The status shows the language, for example **Listening: German**.
 - Streaming recognition. Text appears while the speaker talks.
 - Provisional text is dimmed. Provisional text can change. Final text does not change.
+- Optional translation to English. The English text appears below the original text.
 - Normal view: status, Start/Stop, transcript, Copy, Download TXT, Clear.
 - Fullscreen captions: the last 3–5 lines, white text on near-black, font size controls.
 - Audio and transcript text stay on the device. The app stores no audio.
@@ -22,6 +23,7 @@ Use it on a laptop display or a projector during a conversation, a meeting, or a
 - A current desktop Chrome or Edge. WebGPU is not necessary.
 - The app must be served over HTTPS or from `localhost`.
 - About 75 MB of browser storage for the model cache.
+- For the translation: desktop Chrome 138 or later, or Edge 148 or later. Other browsers do not show the switch.
 
 ## Run and build
 
@@ -64,6 +66,21 @@ Other controls:
 - **Copy** and **Download TXT** give the full transcript.
 - **Clear** deletes the transcript. During a recording, the language stays.
 
+### Translate to English
+
+1. Turn on **Translate to English**. You can do this before or during a recording.
+2. If the app shows **Download … translation**, click it. The browser downloads the language pack one time.
+
+- The app translates each sentence when its text is final. It does not translate provisional text.
+- The switch is off after each page load.
+- English speech is not translated.
+- With the switch on, **Copy** and **Download TXT** give the original text and then the English text.
+- If a sentence cannot be translated, the app shows a message and the original sentence. The captions continue.
+
+The browser supplies the translator and its language packs. The app sends no text to a translation service. Microsoft states that the text never leaves the device in Edge. The web specification does not guarantee local translation.
+
+### Stop before the detection
+
 If you click **Stop** before the detection, the app detects the language from the available audio. Audio without speech gives no text. Before the detection, the app keeps the newest 10 s of silence, or 30 s if there was some speech.
 
 ## Model and sources
@@ -76,6 +93,7 @@ If you click **Stop** before the detection, the app detects the language from th
 | Voice activity detection | `silero_vad.onnx.gz`, 1,936,861 bytes |
 | Language detection | `tinylid.bin.gz`, 3,877,996 bytes |
 | Total model download | 70,291,291 bytes |
+| Translation | [Translator API](https://developer.chrome.com/docs/ai/translator-api) of the browser. The browser supplies and updates the language packs. |
 | Runtime | `src/vendor/tinyasr.wasm`, 885,977 bytes. Copy of `web/tinyasr.wasm` from [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr), commit `82df8aaa266baacd80f54f80459028dd24e55b31` |
 | Runtime SHA-256 | `feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7` |
 | Microphone capture code | In `src/main.ts`. From [People-11/Nemotron_Web](https://github.com/People-11/Nemotron_Web), commit `5b37ff1d9fb021db6d9db2ec3a4768e5ee6310e0` (MIT) |
@@ -96,7 +114,8 @@ The browser tests use Playwright with Chrome. A fake microphone plays WAV files 
 scripts/e2e/make-audio.sh
 npm run build && npm run preview   # in a second terminal
 node scripts/e2e/run.mjs lang --wav scripts/e2e/audio/de.wav
-node scripts/e2e/run.mjs session   # also: offline, relaunch, denied, earlystop, switch, soak --minutes 60
+node scripts/e2e/run.mjs session   # also: offline, relaunch, denied, earlystop, switch, notranslator, soak --minutes 60
+node scripts/e2e/run.mjs translate --wav scripts/e2e/audio/de.wav
 ```
 
 The `lang` test gets the expected language from the WAV file name, for example `de.wav`. The `silence` test needs `--wav` with 15 s of silence before the German clip.
@@ -112,6 +131,10 @@ Tested configuration: MacBook Pro, Apple M5 Pro, 48 GB RAM, macOS 26.7.3, Google
 | Offline after load, relaunch from cache, denied microphone | Pass |
 | 15 s of silence before speech, Stop before the detection | Pass |
 | German and then English in one session | Pass |
+| Translation of the DE / FR / ES / IT / PT clips: download, second recording, reload without network, Clear, error | Pass |
+| Time from a final sentence to its English text | 10 ms or less |
+| Largest audio backlog, translation off / on | 400–800 ms / 400–800 ms |
+| Browser without the Translator API | The switch is hidden. The captions work. |
 | Sub-path on a static server without COOP/COEP headers | Pass |
 | Memory of the browser tab process, model loaded / during a recording | 608 MB / 635 MB |
 
@@ -119,6 +142,9 @@ Tested configuration: MacBook Pro, Apple M5 Pro, 48 GB RAM, macOS 26.7.3, Google
 
 - The app detects one language for each recording. Another language later in the recording can give wrong text or no text. Click **Stop** and **Start** to detect again.
 - Only English, German, French, Spanish, Italian, and Portuguese are available. The app shows other speech as one of these languages.
+- The translation follows the recognized text, so recognition errors also change the English text.
+- The button for a language pack is not visible in fullscreen. Download the pack in the normal view.
+- Not tested: the translation in Edge.
 - Swiss German and code-switching are not claimed.
 - TinyASR sometimes drops or changes a word at the start of a sentence.
 - After **Start**, the first text appears about 3 s after the speaker begins. The detection needs 1.5 s of speech.
