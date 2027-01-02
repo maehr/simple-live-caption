@@ -20,6 +20,7 @@ const LANGUAGE_NAMES: Record<Language, string> = {
 };
 // The origin can be shared with other apps, so the key has the app name.
 const LANGUAGE_KEY = "simple-live-caption.language";
+const PACK_NOTE = "The browser needs a one-time download of a language pack.";
 const SCALE_MIN = 0.5;
 const SCALE_MAX = 3;
 
@@ -71,7 +72,8 @@ let language: Language | null = null; // language of the running stream; null un
 let finished: Sentence[] = []; // sentences of `committed`
 let current: Sentence[] = []; // sentences of `live`
 let translating = false;
-let packNeeded: Language | null = null; // translation waits for the download of this language pack
+let packNeeded: Language | null = null; // the download button offers this language pack
+const missingPacks = new Set<Language>(); // sentences in these languages wait for a download
 let generation = 0; // incremented by Clear and by failures; stale results are dropped
 let microphone: MicrophoneSession | null = null;
 let batch: Float32Array[] = [];
@@ -159,28 +161,44 @@ function renderEnglish(): void {
   englishBox.scrollTop = englishBox.scrollHeight;
 }
 
-// Returns false if translation must wait for a language pack. Then a button asks for the click that the browser needs.
+// Offers one missing pack, first the one for the running stream. The browser needs a click for the download.
+function showMissingPack(): void {
+  packNeeded = language && missingPacks.has(language) ? language : [...missingPacks][0] ?? null;
+  packButton.hidden = !packNeeded;
+  if (packNeeded) {
+    packButton.textContent = `Download ${LANGUAGE_NAMES[packNeeded]} translation`;
+    translateNote.textContent = PACK_NOTE;
+  } else if (translateNote.textContent === PACK_NOTE) translateNote.textContent = "";
+}
+
+// Checks all packs again, for example after Clear removed the sentences that waited.
+function resetPacks(): void {
+  missingPacks.clear();
+  showMissingPack();
+  if (language && language !== "en") void preparePack(language);
+}
+
+// Returns false if translation from this language must wait for a language pack.
 async function preparePack(source: Language): Promise<boolean> {
   if (!translateSwitch.checked) return false;
   const needed = await needsDownload(source).catch(() => false);
-  packNeeded = needed ? source : null;
-  packButton.hidden = !needed;
-  packButton.textContent = `Download ${LANGUAGE_NAMES[source]} translation`;
-  if (needed) translateNote.textContent = "The browser needs a one-time download of a language pack.";
+  if (needed) missingPacks.add(source);
+  else missingPacks.delete(source);
+  showMissingPack();
   return !needed;
 }
 
-// Translates the final sentences in order, one at a time. Errors stay here, so the captions continue.
+// Translates the final sentences in order, one at a time. A missing pack stops only the sentences in its language. Errors stay here, so the captions continue.
 // Clear replaces the sentence lists, so a late result has no effect.
 async function translatePending(): Promise<void> {
-  if (translating || packNeeded || !translateSwitch.checked) return;
+  if (translating || !translateSwitch.checked) return;
   translating = true;
   try {
     for (;;) {
-      const sentence = [...finished, ...completeSentences(current)].find((item) => item.english === undefined);
+      const sentence = [...finished, ...completeSentences(current)].find((item) => item.english === undefined && !missingPacks.has(item.language as Language));
       if (!sentence || !translateSwitch.checked) return;
       const source = sentence.language as Language;
-      if (!(await preparePack(source))) return;
+      if (!(await preparePack(source))) continue;
       try {
         sentence.english = await (await loadTranslator(source)).translate(sentence.text);
         translateNote.textContent = "";
@@ -197,15 +215,16 @@ async function translatePending(): Promise<void> {
 }
 
 async function downloadPack(): Promise<void> {
-  if (!packNeeded) return;
+  const source = packNeeded;
+  if (!source) return;
   packButton.disabled = true;
   try {
-    await loadTranslator(packNeeded, (fraction) => {
+    await loadTranslator(source, (fraction) => {
       translateNote.textContent = `Downloading language pack: ${Math.round(fraction * 100)}%`;
     });
-    packNeeded = null;
-    packButton.hidden = true;
+    missingPacks.delete(source);
     translateNote.textContent = "";
+    showMissingPack();
   } catch (error) {
     console.error(error);
     translateNote.textContent = "The language pack download failed. Try again.";
@@ -216,8 +235,7 @@ async function downloadPack(): Promise<void> {
 }
 
 function toggleTranslation(): void {
-  packNeeded = null;
-  if (language && language !== "en") void preparePack(language);
+  resetPacks();
   void translatePending();
   render();
 }
@@ -326,20 +344,21 @@ function pushToModel(samples: Float32Array, flush: boolean): Promise<void> {
 
 // The choice in the menu. `null` means automatic detection.
 function selectedLanguage(): Language | null {
-  return languageSelect.value in LANGUAGE_NAMES ? (languageSelect.value as Language) : null;
+  return Object.hasOwn(LANGUAGE_NAMES, languageSelect.value) ? (languageSelect.value as Language) : null;
 }
 
 function initLanguageMenu(): void {
   for (const [code, name] of Object.entries(LANGUAGE_NAMES)) languageSelect.add(new Option(name, code));
   let saved: string | null = null;
   try { saved = localStorage.getItem(LANGUAGE_KEY); } catch { /* storage is blocked */ }
-  if (saved && saved in LANGUAGE_NAMES) languageSelect.value = saved;
+  if (saved && Object.hasOwn(LANGUAGE_NAMES, saved)) languageSelect.value = saved;
 }
 
 async function changeLanguage(): Promise<void> {
   const next = selectedLanguage();
   try { localStorage.setItem(LANGUAGE_KEY, next ?? ""); } catch { /* the choice applies to this visit only */ }
-  if (state !== "recording") return;
+  // During a failure the microphone is gone, but the state can still be "recording".
+  if (state !== "recording" || !microphone) return;
   const session = microphone;
   const requestGeneration = generation;
   // The batch holds audio from before the change.
@@ -479,6 +498,7 @@ function clearTranscript(): void {
   batch = [];
   batchSamples = 0;
   if (state === "recording") model.startStream(undefined);
+  resetPacks();
   render();
 }
 

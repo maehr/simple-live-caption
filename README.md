@@ -82,6 +82,7 @@ If the app detects the wrong language, select the correct one in the **Language*
 2. If the app shows **Download … translation**, click it. The browser downloads the language pack one time.
 
 - The app translates each sentence when its text is final. It does not translate provisional text.
+- If a language pack is missing, only the sentences in that language wait.
 - The switch is off after each page load.
 - English speech is not translated.
 - With the switch on, **Copy** and **Download TXT** give the original text and then the English text.
@@ -124,7 +125,7 @@ The browser tests use Playwright with Chrome. A fake microphone plays WAV files 
 scripts/e2e/make-audio.sh
 npm run build && npm run preview   # in a second terminal
 node scripts/e2e/run.mjs lang --wav scripts/e2e/audio/de.wav
-node scripts/e2e/run.mjs session   # also: offline, relaunch, denied, earlystop, switch, language, notranslator, soak --minutes 60
+node scripts/e2e/run.mjs session   # also: offline, relaunch, denied, earlystop, switch, language, missingpack, notranslator, soak --minutes 60
 node scripts/e2e/run.mjs translate --wav scripts/e2e/audio/de.wav
 ```
 
