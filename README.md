@@ -110,6 +110,22 @@ TinyASR shows provisional text dimmed. Provisional text can change. Final text d
 | Runtime SHA-256 | `feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7` |
 | Licenses | Apache-2.0 (`public/LICENSE.Apache-2.0.txt`). Silero VAD: MIT. Notices: `public/THIRD_PARTY_NOTICES.txt`. |
 
+First results with synthetic speech. Each language has one short recording, so the error rates are only an indication. The configuration is the same as in "Test results".
+
+| Test | TinyASR | Nemotron |
+| --- | --- | --- |
+| Word error rate EN / DE / FR (61 / 65 / 72 words) | 3.3% / 1.5% / 1.4% | 0.0% / 3.1% / 1.4% |
+| First text after Start, EN / DE / FR (the audio starts with about 0.8 s of silence) | 1.4 s / 2.3 s / 1.8 s | 2.1 s / 2.0 s / 2.1 s |
+| Session, fullscreen, copy, export, clear | Pass | Pass |
+| Offline after load, relaunch from cache, sub-path without COOP/COEP | Pass | See "Test results" |
+| Audio backlog in a 6-minute run | 0–200 ms | Not measured |
+
+Limits of the prototype:
+
+- If the speaker uses another language than the selected one, TinyASR can show no text. French with German speech gave no text.
+- TinyASR sometimes drops or changes a word at the start of a sentence.
+- Not tested: real speakers, Swiss German, noise, a 60-minute run, Firefox, and Safari.
+
 ## Test results
 
 Tested configuration: MacBook Pro, Apple M5 Pro (20-core GPU), 48 GB RAM, macOS 26.7.3, Google Chrome 159.0.8154.59, WebGPU on Metal.
