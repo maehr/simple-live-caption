@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 ### Added
 
 - Automatic language detection for English, German, French, Spanish, Italian, and Portuguese after each Start. The status shows the language.
+- **Language** menu to select the speech language instead of the automatic detection, also during a recording. The browser keeps the selection.
 - Dimmed provisional text.
 - Optional translation to English with the built-in translator of Chrome and Edge. The English text appears below the original text, and in Copy and Download TXT.
 

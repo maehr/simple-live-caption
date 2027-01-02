@@ -18,7 +18,7 @@
 body { margin: 0; background: var(--bg); color: var(--fg); }
 [hidden] { display: none !important; }
 
-.page { max-width: 960px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 16px; min-height: 100vh; }
+.page { max-width: 1040px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 16px; min-height: 100vh; }
 .bar { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 h1 { font-size: 1.4rem; margin: 0; }
 .status, .fs-status { margin: 0; display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
@@ -36,6 +36,7 @@ button {
   font: inherit; padding: 8px 16px; border-radius: 8px; cursor: pointer;
   border: 1px solid var(--accent); background: var(--accent); color: #fff;
 }
+select { font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
 button.secondary { background: transparent; color: var(--fg); border-color: var(--line); }
 button:disabled { opacity: .45; cursor: not-allowed; }
 [data-state="recording"] #toggle { background: var(--rec); border-color: var(--rec); }

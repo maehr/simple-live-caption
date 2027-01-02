@@ -18,6 +18,8 @@ const LANGUAGE_NAMES: Record<Language, string> = {
   it: "Italian",
   pt: "Portuguese",
 };
+// The origin can be shared with other apps, so the key has the app name.
+const LANGUAGE_KEY = "simple-live-caption.language";
 const SCALE_MIN = 0.5;
 const SCALE_MAX = 3;
 
@@ -49,6 +51,7 @@ const setupBox = byId("setup");
 const downloadModelButton = byId<HTMLButtonElement>("download-model");
 const progressBar = byId<HTMLProgressElement>("progress");
 const progressLabel = byId("progress-label");
+const languageSelect = byId<HTMLSelectElement>("language");
 const translateSwitch = byId<HTMLInputElement>("translate");
 const englishSection = byId("english-section");
 const englishBox = byId("english-box");
@@ -64,7 +67,7 @@ let modelReady = false;
 let committed = ""; // text of finished streams in this session
 let live = ""; // final text of the running stream
 let provisional = ""; // newest text of the running stream; the engine can still change it
-let language: Language | null = null; // detected once per Start
+let language: Language | null = null; // language of the running stream; null until it is detected
 let finished: Sentence[] = []; // sentences of `committed`
 let current: Sentence[] = []; // sentences of `live`
 let translating = false;
@@ -91,14 +94,17 @@ function finalText(): string {
 function showCaptions(captions: Captions): void {
   live = captions.text;
   provisional = captions.provisional;
-  if (captions.language && captions.language !== language) {
-    language = captions.language;
-    if (state === "recording") setState("recording", `Listening: ${LANGUAGE_NAMES[language]}`);
-    if (language !== "en") void preparePack(language);
-  }
+  if (captions.language && captions.language !== language) setLanguage(captions.language);
   if (language) current = splitSentences(live, language, current);
   void translatePending();
   render();
+}
+
+// `null` means that the language is not detected yet.
+function setLanguage(next: Language | null): void {
+  language = next;
+  if (state === "recording") setState("recording", `Listening: ${next ? LANGUAGE_NAMES[next] : "detecting language…"}`);
+  if (next && next !== "en") void preparePack(next);
 }
 
 // Moves the text of the running stream into the session transcript.
@@ -318,6 +324,40 @@ function pushToModel(samples: Float32Array, flush: boolean): Promise<void> {
     });
 }
 
+// The choice in the menu. `null` means automatic detection.
+function selectedLanguage(): Language | null {
+  return languageSelect.value in LANGUAGE_NAMES ? (languageSelect.value as Language) : null;
+}
+
+function initLanguageMenu(): void {
+  for (const [code, name] of Object.entries(LANGUAGE_NAMES)) languageSelect.add(new Option(name, code));
+  let saved: string | null = null;
+  try { saved = localStorage.getItem(LANGUAGE_KEY); } catch { /* storage is blocked */ }
+  if (saved && saved in LANGUAGE_NAMES) languageSelect.value = saved;
+}
+
+async function changeLanguage(): Promise<void> {
+  const next = selectedLanguage();
+  try { localStorage.setItem(LANGUAGE_KEY, next ?? ""); } catch { /* the choice applies to this visit only */ }
+  if (state !== "recording") return;
+  const session = microphone;
+  const requestGeneration = generation;
+  // The batch holds audio from before the change.
+  if (batchSamples) void pushToModel(takeBatch(), false);
+  try {
+    // The worker answers in order, so later captions belong to the new stream.
+    const last = await model.changeLanguage(next);
+    if (requestGeneration === generation) {
+      showCaptions(last);
+      commitLive();
+    }
+    // After Clear, the old text is stale, but the new language still applies.
+    if (microphone === session) setLanguage(next);
+  } catch (error) {
+    if (requestGeneration === generation) void fail(error);
+  }
+}
+
 function backlogMs(): number {
   return ((sentSamples - ackedSamples) / SAMPLE_RATE) * 1000;
 }
@@ -366,10 +406,9 @@ async function start(): Promise<void> {
     setState("error", "Error");
     return;
   }
-  model.startStream(false);
+  model.startStream(selectedLanguage());
   live = "";
   provisional = "";
-  language = null;
   batch = [];
   batchSamples = 0;
   const session = microphone;
@@ -380,7 +419,8 @@ async function start(): Promise<void> {
   session.stream.getAudioTracks()[0]?.addEventListener("ended", () => {
     if (microphone === session) void fail(new Error("The microphone input ended unexpectedly. The transcript is kept."));
   }, { once: true });
-  setState("recording", "Listening: detecting language…");
+  state = "recording";
+  setLanguage(selectedLanguage());
 }
 
 async function stop(): Promise<void> {
@@ -438,7 +478,7 @@ function clearTranscript(): void {
   // Audio captured before Clear must not reach the new stream.
   batch = [];
   batchSamples = 0;
-  if (state === "recording") model.startStream(true);
+  if (state === "recording") model.startStream(undefined);
   render();
 }
 
@@ -614,6 +654,8 @@ byId("fs-larger").addEventListener("click", () => scaleCaptions(0.1));
 byId("copy").addEventListener("click", () => void copyTranscript());
 byId("download").addEventListener("click", downloadTranscript);
 byId("clear").addEventListener("click", clearTranscript);
+initLanguageMenu();
+languageSelect.addEventListener("change", () => void changeLanguage());
 byId("translate-control").hidden = !canTranslate;
 translateSwitch.addEventListener("change", toggleTranslation);
 packButton.addEventListener("click", () => void downloadPack());

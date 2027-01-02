@@ -1,5 +1,5 @@
 // Dev-only E2E harness for simple-live-caption. Usage:
-//   node scripts/e2e/run.mjs <lang|session|offline|relaunch|denied|silence|earlystop|switch|translate|notranslator|soak> [--url URL] [--wav PATH] [--minutes N]
+//   node scripts/e2e/run.mjs <lang|session|offline|relaunch|denied|silence|earlystop|switch|language|translate|notranslator|soak> [--url URL] [--wav PATH] [--minutes N]
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { resolve, dirname, join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -87,6 +87,25 @@ async function startStop(ms) {
   await page.click('#toggle');
   await ready(2 * MIN);
 }
+// Chrome reads one fake WAV per launch. This replaces the microphone, so each Start plays the clip of useClip once.
+async function fakeMicrophone() {
+  await context.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const audio = new AudioContext();
+      const bytes = Uint8Array.from(atob(window.__wav), c => c.charCodeAt(0));
+      const source = audio.createBufferSource();
+      source.buffer = await audio.decodeAudioData(bytes.buffer);
+      const destination = audio.createMediaStreamDestination();
+      source.connect(destination);
+      await audio.resume();
+      source.start();
+      return destination.stream;
+    };
+  });
+  await page.reload();
+  await ready();
+}
+const useClip = clip => page.evaluate(b64 => { window.__wav = b64; }, readFileSync(join(here, 'audio', clip + '.wav'), 'base64'));
 const summary = () => ({
   scenario,
   hosts: [...net.hosts].sort(),
@@ -238,25 +257,10 @@ const scenarios = {
     }
   },
 
-  // Chrome reads one fake WAV per launch, so this scenario replaces the microphone.
   async switch() {
-    await context.addInitScript(() => {
-      navigator.mediaDevices.getUserMedia = async () => {
-        const audio = new AudioContext();
-        const bytes = Uint8Array.from(atob(window.__wav), c => c.charCodeAt(0));
-        const source = audio.createBufferSource();
-        source.buffer = await audio.decodeAudioData(bytes.buffer);
-        const destination = audio.createMediaStreamDestination();
-        source.connect(destination);
-        await audio.resume();
-        source.start();
-        return destination.stream;
-      };
-    });
-    await page.reload();
-    await ready();
+    await fakeMicrophone();
     for (const clip of ['de', 'en']) {
-      await page.evaluate(b64 => { window.__wav = b64; }, readFileSync(join(here, 'audio', clip + '.wav'), 'base64'));
+      await useClip(clip);
       await page.click('#toggle');
       await sleep(12e3);
       const status = await statusText();
@@ -268,6 +272,76 @@ const scenarios = {
     console.log('FINAL TEXT:\n' + text);
     const de = text.indexOf('Die Besprechung');
     check('both transcripts in order', de >= 0 && text.indexOf('morning meeting', de) > de);
+  },
+
+  async language() {
+    await fakeMicrophone();
+    await useClip('de');
+    const german = 'Listening: German';
+    const stop = async () => { await page.click('#toggle'); await ready(2 * MIN); return slc('text'); };
+
+    // A fixed language: the status shows it at once, and it stays after Clear and after a reload.
+    await page.selectOption('#language', 'de');
+    await page.click('#toggle');
+    await waitState(['recording'], 10e3);
+    await page.waitForFunction(s => document.querySelector('#status').textContent === s, german, { timeout: 1e3 });
+    await page.waitForFunction(() => window.__slc.text(), null, { timeout: 10e3 });
+    check('fixed: no detection', await statusText() === german);
+    await sleep(6e3);
+    await page.click('#clear');
+    await sleep(5e3);
+    check('fixed: clear keeps language', await statusText() === german && (await slc('text')).length > 0);
+    await stop();
+    await page.reload();
+    await ready();
+    check('fixed: reload keeps language', await page.inputValue('#language') === 'de');
+
+    // Change before the detection: no first words are lost.
+    await useClip('de');
+    await page.click('#clear');
+    await page.selectOption('#language', '');
+    await page.click('#toggle');
+    await sleep(1800);
+    const detecting = await statusText();
+    await page.selectOption('#language', 'de');
+    await sleep(8e3);
+    const early = await stop();
+    check('change before detection', detecting === DETECTING && early.startsWith(CLIPS.de[1]), 'status="' + detecting + '" text="' + early + '"');
+
+    // A wrong language, then the correct one: the old text stays, and the new text is German.
+    await useClip('de');
+    await page.click('#clear');
+    await page.selectOption('#language', 'en');
+    await page.click('#toggle');
+    await sleep(6e3);
+    const wrong = await slc('text');
+    await page.selectOption('#language', 'de');
+    await page.waitForFunction(s => document.querySelector('#status').textContent === s, german, { timeout: 5e3 });
+    const kept = await slc('text');
+    let backlog = 0;
+    for (let i = 0; i < 100; i++) { await sleep(100); backlog = Math.max(backlog, await slc('backlogMs')); }
+    const text = await slc('text');
+    console.log('WRONG: ' + wrong + '\nKEPT:  ' + kept + '\nTEXT:  ' + text);
+    check('change: old text stays', wrong.length > 0 && kept.length > 0 && text.startsWith(kept));
+    check('change: new text is German', /Liefertermin|verschoben|abgeschlossen|Kollegen/.test(text.slice(kept.length)));
+    check('change: backlog', backlog < 4000, 'max=' + backlog + ' ms');
+
+    // Auto detects again during the recording.
+    await page.selectOption('#language', '');
+    await page.waitForFunction(s => document.querySelector('#status').textContent === s, DETECTING, { timeout: 5e3 });
+    await page.waitForFunction(s => document.querySelector('#status').textContent === s, german, { timeout: 10e3 });
+    check('auto detects again', true);
+
+    // Clear directly after a change: the new language applies, and the old text does not come back.
+    await page.evaluate(() => {
+      const select = document.querySelector('#language');
+      select.value = 'fr';
+      select.dispatchEvent(new Event('change'));
+      document.querySelector('#clear').click();
+    });
+    await sleep(1e3);
+    check('clear after change', await statusText() === 'Listening: French' && !(await slc('text')).includes(kept), 'status="' + await statusText() + '"');
+    await stop();
   },
 
   // Needs --wav with a clip that is not English. The first run for a language downloads its pack.
@@ -419,8 +493,9 @@ const scenarios = {
 
 let code = 0;
 try {
-  if (!scenarios[scenario]) throw new Error('unknown scenario: ' + scenario + ' (lang|session|offline|relaunch|denied|silence|earlystop|switch|translate|notranslator|soak)');
+  if (!scenarios[scenario]) throw new Error('unknown scenario: ' + scenario + ' (lang|session|offline|relaunch|denied|silence|earlystop|switch|language|translate|notranslator|soak)');
   await page.goto(url);
+  await page.selectOption('#language', ''); // the profile keeps the choice of an earlier run
   await scenarios[scenario]();
 } catch (e) {
   check('scenario ran', false, String(e.message).split('\n').slice(0, 4).join(' | '));
